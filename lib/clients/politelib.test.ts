@@ -496,8 +496,10 @@ test("getQuizzes follows pages, and accepts a quiz with no start, end or due dat
   ]);
 });
 
-test("aborting the signal also stops a Brightspace client created by a token refresh", async () => {
+test("aborting the signal also stops a Brightspace request made after a token refresh", async () => {
   const controller = new AbortController();
+  let started!: () => void;
+  const inFlight = new Promise<void>((resolve) => (started = resolve));
   const lib = new POLITELib({
     ...credentials,
     signal: controller.signal,
@@ -506,14 +508,15 @@ test("aborting the signal also stops a Brightspace client created by a token ref
       if (url.pathname === "/d2l/home") return new Response(`<script>localStorage.setItem('XSRF.Token','x');</script>`);
       if (url.pathname === "/d2l/lp/auth/oauth2/token")
         return Response.json({ access_token: validToken, expires_at: 0 });
+      started();
       return new Promise((_resolve, reject) =>
         init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)),
       );
     },
   });
-  const brightspace = await lib.brightspace;
 
-  const request = brightspace.getTopicMedia({ moduleId: "m1", activityId: "a1" });
+  const request = lib.brightspace.getTopicMedia({ moduleId: "m1", activityId: "a1" });
+  await inFlight;
   controller.abort();
 
   await expect(request).rejects.toThrow("aborted");
@@ -526,28 +529,35 @@ const tokenEndpoints = {
   "/d2l/lp/auth/oauth2/token": { access_token: validToken, expires_at: 0 },
 };
 
-test("brightspace reuses its client while the token is valid", async () => {
-  const fetch = vi.fn(serve({}));
+const media = { class: [], properties: { src: "https://example.com/v.mp4" } };
+const brightspaceEndpoints = { ...tokenEndpoints, "/topics/m/a/media": media };
+const getMedia = (lib: POLITELib) => lib.brightspace.getTopicMedia({ moduleId: "m", activityId: "a" });
+const tokenRequests = (fetch: { mock: { calls: unknown[][] } }) =>
+  fetch.mock.calls.map(([url]) => (url as URL).pathname).filter((path) => path.startsWith("/d2l/"));
+
+test("brightspace uses the given token while it is valid", async () => {
+  const fetch = vi.fn(serve(brightspaceEndpoints));
   const lib = new POLITELib({ ...credentials, d2lFetchToken: validToken, fetch });
 
-  expect(await lib.brightspace).toBe(await lib.brightspace);
-  expect(fetch).not.toHaveBeenCalled();
+  await getMedia(lib);
+
+  expect(tokenRequests(fetch)).toEqual([]);
 });
 
 test("brightspace fetches a token on first use when none was given", async () => {
-  const fetch = vi.fn(serve(tokenEndpoints));
+  const fetch = vi.fn(serve(brightspaceEndpoints));
   const lib = new POLITELib({ ...credentials, fetch });
 
-  const client = await lib.brightspace;
+  await getMedia(lib);
 
-  expect(await lib.brightspace).toBe(client);
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(tokenRequests(fetch)).toEqual(["/d2l/home", "/d2l/lp/auth/oauth2/token"]);
 });
 
-test("brightspace fetches a new token once the old one has expired", async () => {
-  const lib = new POLITELib({ ...credentials, d2lFetchToken: expiredToken, fetch: serve(tokenEndpoints) });
+test("concurrent brightspace requests share one token fetch", async () => {
+  const fetch = vi.fn(serve(brightspaceEndpoints));
+  const lib = new POLITELib({ ...credentials, d2lFetchToken: expiredToken, fetch });
 
-  const client = await lib.brightspace;
+  await Promise.all(Array.from({ length: 5 }, () => getMedia(lib)));
 
-  expect(client.tokenExpiry.epochMilliseconds).toBeGreaterThan(Date.now());
+  expect(tokenRequests(fetch)).toEqual(["/d2l/home", "/d2l/lp/auth/oauth2/token"]);
 });

@@ -1,21 +1,12 @@
 import { UnsecuredJWT } from "jose";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { Brightspace } from "./brightspace";
 
-const expiresAt = Temporal.Instant.from("2026-03-18T05:00:00Z");
 const token = new UnsecuredJWT({ tenantid: "11111111-1111-4111-8111-111111111111" })
   .setSubject("12345")
-  .setExpirationTime(expiresAt.epochMilliseconds / 1000)
+  .setExpirationTime("1h")
   .encode();
-
-test("the user, tenant and token expiry are read from the token", () => {
-  const brightspace = new Brightspace({ d2lFetchToken: token });
-
-  expect(brightspace.userId).toBe("12345");
-  expect(brightspace.tenantId).toBe("11111111-1111-4111-8111-111111111111");
-  expect(brightspace.tokenExpiry).toEqual(expiresAt);
-});
 
 test("a token whose tenant or user could redirect requests is rejected", () => {
   const forge = (claims: { tenantid: string; sub: string }) =>
@@ -28,6 +19,77 @@ test("a token whose tenant or user could redirect requests is rejected", () => {
   expect(
     () => new Brightspace({ d2lFetchToken: forge({ tenantid: "11111111-1111-4111-8111-111111111111", sub: "abc" }) }),
   ).toThrow();
+});
+
+test("it needs a token or a way to get one", () => {
+  expect(() => new Brightspace({})).toThrow();
+});
+
+const other = new UnsecuredJWT({ tenantid: "22222222-2222-4222-8222-222222222222" })
+  .setSubject("67890")
+  .setExpirationTime("1h")
+  .encode();
+const expired = new UnsecuredJWT({ tenantid: "11111111-1111-4111-8111-111111111111" })
+  .setSubject("12345")
+  .setExpirationTime(1)
+  .encode();
+const okFetch: typeof fetch = async () => Response.json({ class: [] });
+
+test("a valid token is not refreshed", async () => {
+  const refresh = vi.fn(async () => other);
+  const brightspace = new Brightspace({ d2lFetchToken: token, refreshD2lFetchToken: refresh, fetch: okFetch });
+
+  await brightspace.getActivity({ moduleId: "m", topicId: 1 });
+
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+test("the refreshed token, with its tenant and user, is used from then on", async () => {
+  const requests: { url: string; authorization: string | null }[] = [];
+  const refresh = vi.fn(async () => other);
+  const brightspace = new Brightspace({
+    d2lFetchToken: expired,
+    refreshD2lFetchToken: refresh,
+    fetch: async (url, init) => {
+      requests.push({ url: (url as URL).href, authorization: new Headers(init?.headers).get("Authorization") });
+      return Response.json({ class: [] });
+    },
+  });
+
+  await brightspace.getClosedDropboxSubmissions({ orgId: "o", dropboxId: "d", moduleId: "m" });
+  await brightspace.getClosedDropboxSubmissions({ orgId: "o", dropboxId: "d", moduleId: "m" });
+
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(requests).toEqual(
+    Array(2).fill({
+      url: "https://22222222-2222-4222-8222-222222222222.activities.api.brightspace.com/old/activities/o_2000_d/usages/m/users/67890",
+      authorization: `Bearer ${other}`,
+    }),
+  );
+});
+
+test("concurrent requests share one refresh", async () => {
+  const refresh = vi.fn(async () => token);
+  const brightspace = new Brightspace({ refreshD2lFetchToken: refresh, fetch: okFetch });
+
+  await Promise.all(Array.from({ length: 5 }, () => brightspace.getTopicMedia({ moduleId: "m", activityId: "a" })));
+
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+test("a failed refresh is retried by the next request", async () => {
+  const refresh = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(token);
+  const brightspace = new Brightspace({ refreshD2lFetchToken: refresh, fetch: okFetch });
+
+  await expect(brightspace.getActivity({ moduleId: "m", topicId: 1 })).rejects.toThrow("offline");
+  await expect(brightspace.getActivity({ moduleId: "m", topicId: 1 })).resolves.toBeDefined();
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+test("without a way to refresh, a request with an expired token fails clearly", async () => {
+  const brightspace = new Brightspace({ d2lFetchToken: expired, fetch: okFetch });
+
+  await expect(brightspace.getActivity({ moduleId: "m", topicId: 1 })).rejects.toThrow("no refreshD2lFetchToken");
 });
 
 test("requests are authenticated with the token, and the response is parsed as a Siren entity", async () => {

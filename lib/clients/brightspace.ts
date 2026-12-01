@@ -1,60 +1,76 @@
-import { decodeJwt } from "jose";
-import z from "zod";
+import type z from "zod";
 
+import { decodeJwt } from "jose";
+
+import { brightspaceTokenClaims } from "../schema/brightspace";
 import { sirenEntity, type SirenEntity } from "../schema/siren";
 import { createFetch } from "../utils/fetch";
 
 /** Fetches a path or URL from one Brightspace API, and returns the Siren entity it responds with. */
 type SirenFetch = (url: string) => Promise<SirenEntity>;
 
+type Session = { token: string } & z.infer<typeof brightspaceTokenClaims>;
+
 /**
  * Client for `*.api.brightspace.com`.
  */
 export class Brightspace {
-  userId: string;
+  #session: Session | null = null;
+  #pendingRefresh: Promise<Session> | null = null;
+  #refreshToken: () => Promise<string>;
+  #api: { sequences: SirenFetch; activities: SirenFetch; contentService: SirenFetch; assignments: SirenFetch };
 
-  /** The Brightspace tenant ID (a UUID). */
-  tenantId: string;
-
-  /** The expiration date of the current `d2lFetchToken`. */
-  tokenExpiry: Temporal.Instant;
-
-  #sequences: SirenFetch;
-  #activities: SirenFetch;
-  #contentService: SirenFetch;
-  #assignments: SirenFetch;
-
+  /** At least one of `d2lFetchToken` and `refreshD2lFetchToken` is needed. */
   constructor(config: {
     /** Short-lived JWT for Brightspace API authentication. */
-    d2lFetchToken: string;
+    d2lFetchToken?: string;
+    /** Returns a new `d2lFetchToken`. Called when a request needs the token and it is missing or expired. */
+    refreshD2lFetchToken?: () => Promise<string>;
     signal?: AbortSignal;
     fetch?: typeof fetch;
   }) {
-    // The token is unverified and both claims end up in request URLs, so only accept values that can't change the host or path
-    const { sub, exp, tenantid } = z
-      .object({
-        tenantid: z.string().uuid(),
-        sub: z.string().regex(/^\d+$/),
-        exp: z.number().transform((seconds) => Temporal.Instant.fromEpochMilliseconds(seconds * 1000)),
-      })
-      .parse(decodeJwt(config.d2lFetchToken));
-    this.userId = sub;
-    this.tokenExpiry = exp;
-    this.tenantId = tenantid;
-
-    const sirenFetch = (api: string): SirenFetch => {
-      const apiFetch = createFetch({
-        baseURL: `https://${tenantid}.${api}.api.brightspace.com`,
-        headers: { Authorization: `Bearer ${config.d2lFetchToken}` },
-        signal: config.signal,
-        fetch: config.fetch,
+    if (config.d2lFetchToken === undefined && config.refreshD2lFetchToken === undefined) {
+      throw new Error("Brightspace needs a d2lFetchToken or a refreshD2lFetchToken");
+    }
+    if (config.d2lFetchToken !== undefined) this.#session = parseToken(config.d2lFetchToken);
+    this.#refreshToken =
+      config.refreshD2lFetchToken ??
+      (async () => {
+        throw new Error("The d2lFetchToken has expired and no refreshD2lFetchToken was given");
       });
-      return async (url) => sirenEntity.parse(await (await apiFetch(url)).json());
+    this.#api = this.#createApis({ signal: config.signal, fetch: config.fetch });
+  }
+
+  /** The session, with its token refreshed first if it has expired. Concurrent callers share one refresh. */
+  async #validSession(): Promise<Session> {
+    if (this.#session && Temporal.Instant.compare(this.#session.expiry, Temporal.Now.instant()) > 0) {
+      return this.#session;
+    }
+    return (this.#pendingRefresh ??= this.#refreshToken()
+      .then((token) => (this.#session = parseToken(token)))
+      .finally(() => (this.#pendingRefresh = null)));
+  }
+
+  /** One fetcher per Brightspace API. Each request gets a valid session first, so an expired token is never sent. */
+  #createApis(transport: { signal?: AbortSignal; fetch?: typeof fetch }) {
+    const siren =
+      (api: string): SirenFetch =>
+      async (url) => {
+        const { token, tenantId } = await this.#validSession();
+        const apiFetch = createFetch({
+          baseURL: `https://${tenantId}.${api}.api.brightspace.com`,
+          headers: { Authorization: `Bearer ${token}` },
+          ...transport,
+        });
+        return sirenEntity.parse(await (await apiFetch(url)).json());
+      };
+
+    return {
+      sequences: siren("sequences"),
+      activities: siren("activities"),
+      contentService: siren("content-service"),
+      assignments: siren("assignments"),
     };
-    this.#sequences = sirenFetch("sequences");
-    this.#activities = sirenFetch("activities");
-    this.#contentService = sirenFetch("content-service");
-    this.#assignments = sirenFetch("assignments");
   }
 
   // ── Sequences API (sequences.api.brightspace.com) ────────────────────────────
@@ -65,8 +81,8 @@ export class Brightspace {
    * Fetches a Siren entity representing a single activity (topic) in a module.
    * Used for document-embed activities to discover the preview PDF URL.
    */
-  async getActivity({ moduleId, topicId }: { moduleId: string; topicId: string | number }): Promise<SirenEntity> {
-    return this.#sequences(`/${moduleId}/activity/${topicId}?filterOnDatesAndDepth=0`);
+  getActivity({ moduleId, topicId }: { moduleId: string; topicId: string | number }): Promise<SirenEntity> {
+    return this.#api.sequences(`/${moduleId}/activity/${topicId}?filterOnDatesAndDepth=0`);
   }
 
   // ── Activities API (activities.api.brightspace.com) ──────────────────────────
@@ -89,7 +105,8 @@ export class Brightspace {
     dropboxId: string;
     moduleId: string;
   }): Promise<SirenEntity> {
-    return this.#activities(`/old/activities/${orgId}_2000_${dropboxId}/usages/${moduleId}/users/${this.userId}`);
+    const userId = (await this.#validSession()).userId;
+    return this.#api.activities(`/old/activities/${orgId}_2000_${dropboxId}/usages/${moduleId}/users/${userId}`);
   }
 
   /**
@@ -99,8 +116,8 @@ export class Brightspace {
    * the tenant's `assignments.api.brightspace.com` host. Pass them here
    * directly without modification.
    */
-  async getSubmissionDetails({ href }: { href: string }): Promise<SirenEntity> {
-    return this.#assignments(href);
+  getSubmissionDetails({ href }: { href: string }): Promise<SirenEntity> {
+    return this.#api.assignments(href);
   }
 
   // ── Content Service API (content-service.api.brightspace.com) ────────────────
@@ -112,8 +129,8 @@ export class Brightspace {
    * The returned entity contains a `thumbnail` sub-entity whose `properties.src`
    * is a time-limited thumbnail image URL.
    */
-  async getTopicThumbnail({ moduleId, activityId }: { moduleId: string; activityId: string }): Promise<SirenEntity> {
-    return this.#contentService(`/topics/${moduleId}/${activityId}`);
+  getTopicThumbnail({ moduleId, activityId }: { moduleId: string; activityId: string }): Promise<SirenEntity> {
+    return this.#api.contentService(`/topics/${moduleId}/${activityId}`);
   }
 
   /**
@@ -123,7 +140,11 @@ export class Brightspace {
    * The returned entity's `properties.src` is a time-limited URL for the
    * video file itself.
    */
-  async getTopicMedia({ moduleId, activityId }: { moduleId: string; activityId: string }): Promise<SirenEntity> {
-    return this.#contentService(`/topics/${moduleId}/${activityId}/media`);
+  getTopicMedia({ moduleId, activityId }: { moduleId: string; activityId: string }): Promise<SirenEntity> {
+    return this.#api.contentService(`/topics/${moduleId}/${activityId}/media`);
   }
+}
+
+function parseToken(token: string): Session {
+  return { token, ...brightspaceTokenClaims.parse(decodeJwt(token)) };
 }
