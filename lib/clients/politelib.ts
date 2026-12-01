@@ -34,14 +34,8 @@ export class POLITELib {
   /** Client for `*.polite.edu.sg` APIs. */
   readonly polite: POLITE;
 
-  #brightspaceInstance: Brightspace | null = null;
-  #transport: { signal?: AbortSignal; fetch?: typeof fetch };
+  readonly brightspace: Brightspace;
 
-  /**
-   * Initialize the underlying {@link POLITE} client. If `d2lFetchToken` is
-   * provided, the {@link Brightspace} client is also initialized immediately.
-   * Otherwise, it is initialized lazily via the {@link brightspace} getter.
-   */
   constructor(config: {
     /** `d2lSessionVal` cookie value. */
     d2lSessionVal: string;
@@ -58,43 +52,17 @@ export class POLITELib {
     signal?: AbortSignal;
     fetch?: typeof fetch;
   }) {
-    this.#transport = { signal: config.signal, fetch: config.fetch };
+    const transport = { signal: config.signal, fetch: config.fetch };
     this.polite = new POLITE({
       d2lSessionVal: config.d2lSessionVal,
       d2lSecureSessionVal: config.d2lSecureSessionVal,
       domain: config.domain,
-      ...this.#transport,
+      ...transport,
     });
-
-    if (config.d2lFetchToken) {
-      this.#brightspaceInstance = new Brightspace({
-        d2lFetchToken: config.d2lFetchToken,
-        ...this.#transport,
-      });
-    }
-  }
-
-  /**
-   * Returns the initialized {@link Brightspace} client, fetching or refreshing
-   * the `d2lFetchToken` automatically when needed.
-   *
-   * Implemented as a Promise-returning getter rather than a plain `Brightspace`
-   * property because the token may be unavailable or expired at access time,
-   * requiring an asynchronous network request to obtain a fresh one.
-   */
-  get brightspace(): Promise<Brightspace> {
-    if (
-      this.#brightspaceInstance !== null &&
-      Temporal.Instant.compare(this.#brightspaceInstance.tokenExpiry, Temporal.Now.instant()) > 0
-    ) {
-      return Promise.resolve(this.#brightspaceInstance);
-    }
-    return this.polite.getNewFetchToken().then(({ access_token }) => {
-      this.#brightspaceInstance = new Brightspace({
-        d2lFetchToken: access_token,
-        ...this.#transport,
-      });
-      return this.#brightspaceInstance;
+    this.brightspace = new Brightspace({
+      d2lFetchToken: config.d2lFetchToken,
+      refreshD2lFetchToken: () => this.polite.getNewFetchToken().then(({ access_token }) => access_token),
+      ...transport,
     });
   }
 
@@ -303,9 +271,7 @@ export class POLITELib {
 
     // ── Document embed (ActivityType 1, File, non-HTML) ───────────────────────
     if (activity.ActivityType === 1 && activity.TypeIdentifier === "File") {
-      const activityEnt = await (
-        await this.brightspace
-      ).getActivity({
+      const activityEnt = await this.brightspace.getActivity({
         moduleId,
         topicId: activity.TopicId,
       });
@@ -434,7 +400,7 @@ export class POLITELib {
 
     // POLITE refuses a closed dropbox with a 403, so try the Brightspace API instead
 
-    const bs = await this.brightspace;
+    const bs = this.brightspace;
     const ent = await bs.getClosedDropboxSubmissions({
       orgId: organizationId ?? (await this.getInstitution()).id,
       dropboxId,
@@ -510,9 +476,7 @@ export class POLITELib {
     moduleId: string;
     activityId: string;
   }): Promise<{ url: string; urlExpiry: Temporal.Instant | undefined }> {
-    const ent = await (
-      await this.brightspace
-    ).getTopicThumbnail({
+    const ent = await this.brightspace.getTopicThumbnail({
       moduleId,
       activityId,
     });
@@ -537,9 +501,7 @@ export class POLITELib {
     moduleId: string;
     activityId: string;
   }): Promise<{ url: string; urlExpiry: Temporal.Instant | undefined }> {
-    const ent = await (
-      await this.brightspace
-    ).getTopicMedia({
+    const ent = await this.brightspace.getTopicMedia({
       moduleId,
       activityId,
     });
