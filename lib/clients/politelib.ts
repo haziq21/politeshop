@@ -84,17 +84,10 @@ export class POLITELib {
   }
 
   /**
-   * Return the URL of the institution's image. The institution's ID is needed to
-   * construct the URL, so if not provided, this calls {@link getInstitution}.
-   * The URL construction itself is synchronous. */
-  getInstitutionImageURL(config: { width: number; height: number }): Promise<string>;
-  getInstitutionImageURL(config: { width: number; height: number; institutionId: string }): string;
-  getInstitutionImageURL(config: { width: number; height: number; institutionId?: string }): Promise<string> | string {
-    if (config.institutionId) {
-      return this.polite.getImageURL(config.institutionId, config);
-    }
-
-    return this.getInstitution().then(({ id }) => this.polite.getImageURL(id, config));
+   * Return the URL of an institution's or module's image.
+   */
+  getImageURL(entityId: string, dim: { width: number; height: number }): string {
+    return this.polite.getImageURL(entityId, dim);
   }
 
   // ── Modules & Semesters ───────────────────────────────────────────────────────
@@ -125,43 +118,11 @@ export class POLITELib {
   }
 
   /**
-   * Fetch all modules the user is enrolled in, together with the associated semesters.
+   * Return the semester of each of the given modules. The semester at each index
+   * corresponds to the module at the same index (i.e. `moduleIds[i]`'s semester is
+   * `semesters[i]`), so a semester shared by several modules appears several times.
    */
-  async getModulesAndSemesters(): Promise<{
-    modules: (Module & { semesterId: string })[];
-    semesters: Semester[];
-  }> {
-    const modules = await this.getModules();
-    const semesters = await this.#getSemestersBatched({
-      moduleIds: modules.map((m) => m.id),
-    });
-
-    // Deduplicate semesters
-    const semestersUnique: typeof semesters = [];
-    const seenSemesters = new Set<string>();
-
-    for (const sem of semesters) {
-      if (!seenSemesters.has(sem.id)) {
-        semestersUnique.push(sem);
-        seenSemesters.add(sem.id);
-      }
-    }
-
-    return {
-      modules: modules.map((m, i) => ({
-        ...m,
-        semesterId: semesters[i]!.id,
-      })),
-      semesters: semestersUnique,
-    };
-  }
-
-  /**
-   * Return the associated semesters for the given modules. The semester at each
-   * index corresponds to the module at the same index (i.e. `moduleIds[i]`'s
-   * semester is `semesters[i]`).
-   */
-  async #getSemestersBatched({ moduleIds }: { moduleIds: string[] }): Promise<Semester[]> {
+  async getSemesters(moduleIds: string[]): Promise<Semester[]> {
     // Fetch batches of parentOrgUnits in parallel
     // (they contain semester information)
     return await Promise.all(

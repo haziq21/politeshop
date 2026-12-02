@@ -89,16 +89,12 @@ test("getUser returns the user's ID and first name", async () => {
   expect(await lib.getUser()).toEqual({ id: "42", name: "Sam" });
 });
 
-test("getInstitutionImageURL only looks the institution up when it isn't given the ID", async () => {
-  const fetch = vi.fn(
-    serve({ "/d2l/api/lp/1.46/organization/info": { Identifier: "org-1", Name: "Poly", TimeZone: "UTC" } }),
-  );
-  const lib = new POLITELib({ ...credentials, d2lFetchToken: validToken, fetch });
-  const url = "https://nplms.polite.edu.sg/d2l/api/lp/1.46/courses/org-1/image?width=10&height=20";
+test("getImageURL builds the image URL for an institution or module", () => {
+  const lib = new POLITELib({ ...credentials, d2lFetchToken: validToken });
 
-  expect(await lib.getInstitutionImageURL({ width: 10, height: 20 })).toBe(url);
-  expect(lib.getInstitutionImageURL({ width: 10, height: 20, institutionId: "org-1" })).toBe(url);
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(lib.getImageURL("org-1", { width: 10, height: 20 })).toBe(
+    "https://nplms.polite.edu.sg/d2l/api/lp/1.46/courses/org-1/image?width=10&height=20",
+  );
 });
 
 // ── Modules & semesters ───────────────────────────────────────────────────────
@@ -128,19 +124,11 @@ test("getModules skips non-course enrollments, follows pagination and defaults a
   ]);
 });
 
-test("getModulesAndSemesters pairs each module with its semester and lists each semester once", async () => {
+test("getSemesters returns one semester per module, in order", async () => {
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/lp/1.46/enrollments/myenrollments/": {
-        PagingInfo: { Bookmark: "", HasMoreItems: false },
-        Items: [
-          { OrgUnit: { ...course, Id: 1, Name: "A", Code: "A" } },
-          { OrgUnit: { ...course, Id: 2, Name: "B", Code: "B" } },
-          { OrgUnit: { ...course, Id: 3, Name: "C", Code: "C" } },
-        ],
-      },
       "/d2l/api/lp/1.46/courses/parentorgunits": [
         { CourseOfferingId: "1", Semester: { Identifier: "s1", Name: " Sem 1 ", Code: "" }, Department: department },
         { CourseOfferingId: "2", Semester: { Identifier: "s2", Name: "Sem 2", Code: "" }, Department: department },
@@ -149,33 +137,20 @@ test("getModulesAndSemesters pairs each module with its semester and lists each 
     }),
   });
 
-  const { modules, semesters } = await lib.getModulesAndSemesters();
-
-  expect(modules.map((m) => [m.id, m.semesterId])).toEqual([
-    ["1", "s1"],
-    ["2", "s2"],
-    ["3", "s1"],
-  ]);
-  expect(semesters).toEqual([
+  expect(await lib.getSemesters(["1", "2", "3"])).toEqual([
     { id: "s1", name: "Sem 1" },
     { id: "s2", name: "Sem 2" },
+    { id: "s1", name: "Sem 1" },
   ]);
 });
 
-test("getModulesAndSemesters asks for parent org units 25 modules at a time", async () => {
-  const ids = Array.from({ length: 26 }, (_, i) => i + 1);
+test("getSemesters asks for parent org units 25 modules at a time", async () => {
+  const ids = Array.from({ length: 26 }, (_, i) => String(i + 1));
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: async (input) => {
-      const url = input as URL;
-      if (url.pathname === "/d2l/api/lp/1.46/enrollments/myenrollments/") {
-        return Response.json({
-          PagingInfo: { Bookmark: "", HasMoreItems: false },
-          Items: ids.map((id) => ({ OrgUnit: { ...course, Id: id, Name: `Module ${id}`, Code: `M${id}` } })),
-        });
-      }
-      const requested = url.searchParams.get("orgUnitIdsCSV")!.split(",");
+      const requested = (input as URL).searchParams.get("orgUnitIdsCSV")!.split(",");
       if (requested.length > 25) return new Response("", { status: 400 });
       return Response.json(
         requested.map((id) => ({
@@ -187,9 +162,7 @@ test("getModulesAndSemesters asks for parent org units 25 modules at a time", as
     },
   });
 
-  const { modules } = await lib.getModulesAndSemesters();
-
-  expect(modules).toHaveLength(26);
+  expect(await lib.getSemesters(ids)).toHaveLength(26);
 });
 
 // ── Module activities ─────────────────────────────────────────────────────────
