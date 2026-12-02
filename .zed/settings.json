@@ -103,6 +103,7 @@
       ]
     },
     "TypeScript": {
+      "language_servers": ["!eslint", "..."],
       "format_on_save": "on",
       "prettier": {
         "allowed": false
@@ -116,6 +117,7 @@
       ]
     },
     "TSX": {
+      "language_servers": ["!eslint", "..."],
       "format_on_save": "on",
       "prettier": {
         "allowed": false
