@@ -25,12 +25,15 @@ export async function syncUser(
 }
 
 export async function syncModulesAndSemesters(pl: POLITELib, { userId }: { userId: string }) {
-  const { modules, semesters } = await pl.getModulesAndSemesters();
+  const modules = await pl.getModules();
+  const moduleSemesters = await pl.getSemesters(modules.map((m) => m.id));
+  const semesters = [...new Map(moduleSemesters.map((s) => [s.id, s])).values()];
   await queries.upsertSemesters(semesters);
   await queries.upsertUglyModules(
-    modules.map((m) => ({
+    modules.map((m, i) => ({
       ...m,
-      imageIconURL: pl.getInstitutionImageURL({ institutionId: m.id, width: 60, height: 60 }),
+      semesterId: moduleSemesters[i]!.id,
+      imageIconURL: pl.getImageURL(m.id, { width: 60, height: 60 }),
     })),
   );
   await queries.setUserModules(
