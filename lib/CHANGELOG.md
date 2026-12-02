@@ -1,5 +1,11 @@
 # @politeshop/lib
 
+## 6.0.0
+
+### Major Changes
+
+- 0db4889: `POLITELib.getInstitutionImageURL()` is now `getImageURL(entityId, { width, height })`, for institutions and modules. `getModulesAndSemesters()` is replaced by `getModules()` and `getSemesters(moduleIds)`, which returns each module's semester in the same order.
+
 ## 5.0.0
 
 ### Major Changes
