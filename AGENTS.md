@@ -29,5 +29,6 @@ pnpm workspaces: `app`, `ext`, `lib`, `shared`. Use `pnpm --filter @politeshop/{
 - Comments only for non-obvious explanations, kept short. Assume a competent reader already familiar with the codebase, product, and tools. Never restate what the code, names or types already say.
 - Changeset messages are brief and state only what changed for consumers, with no redundant explanation.
 - Commits have a message only, with no body, unless one commit spans several changes that the message doesn't make inferrable, in which case the body is a concise bullet list.
+- Branch names are `type/ps-<n>-<slug>` for a Linear ticket (e.g. `feat/ps-8-neon-migrations-ci`), otherwise `type/<slug>`. `type` matches the commit type (`feat`, `fix`, `chore`, ...).
 - Git worktrees live in `.worktrees/` (gitignored).
 - PR descriptions are short: a one-line summary, then brief headed bullet lists. Cover only significant design decisions and anything the reviewer must act on (breaking changes, migrations to run before deploying). No verification section, no minor technical detail.
