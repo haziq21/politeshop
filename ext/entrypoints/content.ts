@@ -1,4 +1,4 @@
-import { WindowMessage } from "@politeshop/shared";
+import type { WindowMessage } from "@politeshop/shared";
 
 import { sendMessage } from "../utils/messaging";
 
@@ -6,7 +6,7 @@ export default defineContentScript({
   matches: ["https://*.polite.edu.sg/d2l/*"],
   runAt: "document_start",
   async main() {
-    const subdomain = window.location.hostname.split(".")[0];
+    const subdomain = window.location.hostname.split(".")[0]!;
     const iframeOrigin = `${POLITESHOP_BASE_URL.protocol}//${subdomain}.${POLITESHOP_BASE_URL.host}`;
 
     log("POLITEShop is running");
