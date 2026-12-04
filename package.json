@@ -6,7 +6,7 @@
     "lint:tailwind": "eslint app"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.29.8",
+    "@changesets/cli": "^3.1.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "@typescript-eslint/parser": "^8.73.0",
