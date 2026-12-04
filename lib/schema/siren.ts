@@ -102,7 +102,7 @@ export class SirenEntity {
 
 // ── Zod schema ────────────────────────────────────────────────────────────────
 
-export const sirenEntity: z.ZodType<SirenEntity, z.ZodTypeDef, unknown> = z.lazy(() =>
+export const sirenEntity: z.ZodType<SirenEntity, unknown> = z.lazy(() =>
   z
     .object({
       actions: z
