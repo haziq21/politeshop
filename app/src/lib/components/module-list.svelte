@@ -16,9 +16,9 @@
         class="group flex items-center gap-3 rounded-xl border border-transparent py-3 pr-6 pl-3 hover:border-border hover:bg-card"
       >
         <div class="size-12 shrink-0 overflow-hidden rounded-lg bg-muted">
-          {#if mod.imageIconURL}
+          {#if mod.imageIconUrl}
             <img
-              src={mod.imageIconURL}
+              src={mod.imageIconUrl}
               alt=""
               draggable="false"
               class="size-full object-cover"

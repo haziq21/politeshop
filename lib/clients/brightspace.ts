@@ -2,7 +2,7 @@ import type z from "zod";
 
 import { decodeJwt } from "jose";
 
-import { brightspaceTokenClaims } from "../schema/brightspace";
+import { brightspaceTokenClaims, activityFeedPage, type ActivityFeedPage } from "../schema/brightspace";
 import { sirenEntity, type SirenEntity } from "../schema/siren";
 import { createFetch } from "../utils/fetch";
 
@@ -18,7 +18,15 @@ export class Brightspace {
   #session: Session | null = null;
   #pendingRefresh: Promise<Session> | null = null;
   #refreshToken: () => Promise<string>;
-  #api: { sequences: SirenFetch; activities: SirenFetch; contentService: SirenFetch; assignments: SirenFetch };
+  #transport: { signal?: AbortSignal; fetch?: typeof fetch };
+  #api: {
+    sequences: SirenFetch;
+    activities: SirenFetch;
+    contentService: SirenFetch;
+    assignments: SirenFetch;
+    enrollments: SirenFetch;
+    activityFeed: (url: string) => Promise<ActivityFeedPage>;
+  };
 
   /** At least one of `d2lFetchToken` and `refreshD2lFetchToken` is needed. */
   constructor(config: {
@@ -38,7 +46,8 @@ export class Brightspace {
       (async () => {
         throw new Error("The d2lFetchToken has expired and no refreshD2lFetchToken was given");
       });
-    this.#api = this.#createApis({ signal: config.signal, fetch: config.fetch });
+    this.#transport = { signal: config.signal, fetch: config.fetch };
+    this.#api = this.#createApis();
   }
 
   /** The session, with its token refreshed first if it has expired. Concurrent callers share one refresh. */
@@ -51,33 +60,46 @@ export class Brightspace {
       .finally(() => (this.#pendingRefresh = null)));
   }
 
-  /** One fetcher per Brightspace API. Each request gets a valid session first, so an expired token is never sent. */
-  #createApis(transport: { signal?: AbortSignal; fetch?: typeof fetch }) {
-    const siren =
-      (api: string): SirenFetch =>
-      async (url) => {
-        const { token, tenantId } = await this.#validSession();
-        const apiFetch = createFetch({
-          baseURL: `https://${tenantId}.${api}.api.brightspace.com`,
-          headers: { Authorization: `Bearer ${token}` },
-          ...transport,
-        });
-        return sirenEntity.parse(await (await apiFetch(url)).json());
-      };
+  /**
+   * A `fetch` for one Brightspace API, which resolves a valid session per request so an expired
+   * token is never sent.
+   */
+  #createAuthenticatedFetch(baseUrl: string | ((session: Session) => string)): typeof fetch {
+    return async (input, init) => {
+      const session = await this.#validSession();
+      const apiFetch = createFetch({
+        baseUrl: typeof baseUrl === "function" ? baseUrl(session) : baseUrl,
+        headers: { Authorization: `Bearer ${session.token}` },
+        ...this.#transport,
+      });
+      return apiFetch(input, init);
+    };
+  }
+
+  /** One fetcher per Brightspace API. */
+  #createApis() {
+    const siren = (api: string): SirenFetch => {
+      const apiFetch = this.#createAuthenticatedFetch(
+        (session) => `https://${session.tenantId}.${api}.api.brightspace.com`,
+      );
+      return async (url) => sirenEntity.parse(await (await apiFetch(url)).json());
+    };
+
+    const activityFeedFetch = this.#createAuthenticatedFetch("https://prd.activityfeed.ap-southeast-1.brightspace.com");
+    const activityFeed = async (url: string): Promise<ActivityFeedPage> =>
+      activityFeedPage.parse(await (await activityFeedFetch(url)).json());
 
     return {
       sequences: siren("sequences"),
       activities: siren("activities"),
       contentService: siren("content-service"),
       assignments: siren("assignments"),
+      enrollments: siren("enrollments"),
+      activityFeed,
     };
   }
 
-  // ── Sequences API (sequences.api.brightspace.com) ────────────────────────────
-
   /**
-   * GET /{moduleId}/activity/{topicId}?filterOnDatesAndDepth=0
-   *
    * Fetches a Siren entity representing a single activity (topic) in a module.
    * Used for document-embed activities to discover the preview PDF URL.
    */
@@ -85,11 +107,7 @@ export class Brightspace {
     return this.#api.sequences(`/${moduleId}/activity/${topicId}?filterOnDatesAndDepth=0`);
   }
 
-  // ── Activities API (activities.api.brightspace.com) ──────────────────────────
-
   /**
-   * GET /old/activities/{orgId}_2000_{dropboxId}/usages/{moduleId}/users/{userId}
-   *
    * Fetches submission information for a dropbox that is **closed** (past its
    * availability end date). The POLITE API returns HTTP 403 for closed
    * dropboxes, so this endpoint is used as a fallback.
@@ -120,11 +138,12 @@ export class Brightspace {
     return this.#api.assignments(href);
   }
 
-  // ── Content Service API (content-service.api.brightspace.com) ────────────────
+  /** Fetch a module member by their enrolled-user ID. */
+  getEnrolledUser({ enrolledUserId }: { enrolledUserId: string }): Promise<SirenEntity> {
+    return this.#api.enrollments(`/enrolled-user/${enrolledUserId}`);
+  }
 
   /**
-   * GET /topics/{moduleId}/{activityId}
-   *
    * Fetches thumbnail metadata for a ContentService topic (typically a video).
    * The returned entity contains a `thumbnail` sub-entity whose `properties.src`
    * is a time-limited thumbnail image URL.
@@ -134,14 +153,25 @@ export class Brightspace {
   }
 
   /**
-   * GET /topics/{moduleId}/{activityId}/media
-   *
    * Fetches media metadata for a ContentService topic (typically a video).
    * The returned entity's `properties.src` is a time-limited URL for the
    * video file itself.
    */
   getTopicMedia({ moduleId, activityId }: { moduleId: string; activityId: string }): Promise<SirenEntity> {
     return this.#api.contentService(`/topics/${moduleId}/${activityId}/media`);
+  }
+
+  /**
+   * Fetch one page of a module's activity feed.
+   *
+   * The first page is built from `moduleId`; pass the previous page's
+   * `next.href` as `next` for subsequent pages.
+   */
+  getActivityFeedPage({ moduleId, next }: { moduleId?: string; next?: string }): Promise<ActivityFeedPage> {
+    if (moduleId === undefined && next === undefined) {
+      throw new Error("getActivityFeedPage needs a moduleId or a next");
+    }
+    return this.#api.activityFeed(next ?? `/api/v1/d2l:orgUnit:${moduleId}/article`);
   }
 }
 

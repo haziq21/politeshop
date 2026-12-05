@@ -152,7 +152,7 @@ export async function upsertUglyModules(mods: Omit<Module, "niceName" | "niceCod
         name: excluded(module.name),
         code: excluded(module.code),
         semesterId: excluded(module.semesterId),
-        imageIconURL: excluded(module.imageIconURL),
+        imageIconUrl: excluded(module.imageIconUrl),
         textUpdatedAt: sql`
           case
             when ${module.name} is distinct from ${excluded(module.name)}
@@ -301,9 +301,9 @@ export async function upsertActivities(acts: AnyActivity[]) {
         .onConflictDoUpdate({
           target: docEmbedActivity.id,
           set: {
-            sourceURL: excluded(docEmbedActivity.sourceURL),
-            previewURL: excluded(docEmbedActivity.previewURL),
-            previewURLExpiry: excluded(docEmbedActivity.previewURLExpiry),
+            sourceUrl: excluded(docEmbedActivity.sourceUrl),
+            previewUrl: excluded(docEmbedActivity.previewUrl),
+            previewUrlExpiry: excluded(docEmbedActivity.previewUrlExpiry),
           },
         }),
     videoEmbeds.length &&
@@ -313,10 +313,10 @@ export async function upsertActivities(acts: AnyActivity[]) {
         .onConflictDoUpdate({
           target: videoEmbedActivity.id,
           set: {
-            sourceURL: excluded(videoEmbedActivity.sourceURL),
-            sourceURLExpiry: excluded(videoEmbedActivity.sourceURLExpiry),
-            thumbnailURL: excluded(videoEmbedActivity.thumbnailURL),
-            thumbnailURLExpiry: excluded(videoEmbedActivity.thumbnailURLExpiry),
+            sourceUrl: excluded(videoEmbedActivity.sourceUrl),
+            sourceUrlExpiry: excluded(videoEmbedActivity.sourceUrlExpiry),
+            thumbnailUrl: excluded(videoEmbedActivity.thumbnailUrl),
+            thumbnailUrlExpiry: excluded(videoEmbedActivity.thumbnailUrlExpiry),
           },
         }),
     submissions.length &&

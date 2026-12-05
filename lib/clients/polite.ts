@@ -1,6 +1,9 @@
 import * as schema from "../schema/polite";
 import { createFetch } from "../utils/fetch";
 
+export const LP_VERSION = "1.64";
+export const LE_VERSION = "1.100";
+
 // TODO: /d2l/api/le/manageCourses/courses-searches/490586/BySemester
 
 /**
@@ -12,7 +15,9 @@ import { createFetch } from "../utils/fetch";
  */
 export class POLITE {
   #domain: string;
-  #fetch: typeof fetch;
+
+  /** Cookie-authenticated fetch, with paths resolved against the POLITEMall host. */
+  fetch: typeof fetch;
 
   constructor(config: {
     /** `d2lSessionVal` cookie value. */
@@ -25,36 +30,32 @@ export class POLITE {
     fetch?: typeof fetch;
   }) {
     this.#domain = config.domain;
-    this.#fetch = createFetch({
-      baseURL: this.baseURL,
+    this.fetch = createFetch({
+      baseUrl: this.baseUrl,
       headers: { Cookie: `d2lSessionVal=${config.d2lSessionVal}; d2lSecureSessionVal=${config.d2lSecureSessionVal}` },
       signal: config.signal,
       fetch: config.fetch,
     });
   }
 
-  get baseURL(): string {
+  get baseUrl(): string {
     return `https://${this.#domain}.polite.edu.sg`;
   }
 
-  // ── Auth ────────────────────────────────────────────────────────────────────
-
   /**
-   * GET /d2l/lp/auth/oauth2/token
-   *
    * Exchanges the current D2L session cookies for a short-lived Brightspace
    * JWT that can be used with the `*.api.brightspace.com` APIs.
    */
   async getNewFetchToken(): Promise<schema.BrightspaceToken> {
     // Fetch the homepage HTML to extract the XSRF token from it
-    const homepage = await (await this.#fetch("/d2l/home")).text();
+    const homepage = await (await this.fetch("/d2l/home")).text();
     const xsrfToken = homepage.match(/\.setItem\(['"]XSRF.Token['"],\s*['"](.+?)['"]\)/)?.[1];
 
     if (!xsrfToken) {
       throw new Error("No XSRF token found in homepage");
     }
 
-    const res = await this.#fetch("/d2l/lp/auth/oauth2/token", {
+    const res = await this.fetch("/d2l/lp/auth/oauth2/token", {
       method: "POST",
       headers: { "X-Csrf-Token": xsrfToken },
       body: new URLSearchParams({ scope: "*:*:*" }),
@@ -62,35 +63,23 @@ export class POLITE {
     return schema.brightspaceToken.parse(await res.json());
   }
 
-  // ── Users ───────────────────────────────────────────────────────────────────
-
   /**
-   * GET /d2l/api/lp/1.0/users/whoami
-   *
    * Returns basic information about the currently authenticated user.
    */
   async whoAmI(): Promise<schema.WhoAmIUser> {
-    const res = await this.#fetch("/d2l/api/lp/1.0/users/whoami");
+    const res = await this.fetch(`/d2l/api/lp/${LP_VERSION}/users/whoami`);
     return schema.whoAmIUser.parse(await res.json());
   }
 
-  // ── Organization ────────────────────────────────────────────────────────────
-
   /**
-   * GET /d2l/api/lp/1.46/organization/info
-   *
    * Returns information about the organisation (institution).
    */
   async getOrganizationInfo(): Promise<schema.Organization> {
-    const res = await this.#fetch("/d2l/api/lp/1.46/organization/info");
+    const res = await this.fetch(`/d2l/api/lp/${LP_VERSION}/organization/info`);
     return schema.organization.parse(await res.json());
   }
 
-  // ── Enrollments ─────────────────────────────────────────────────────────────
-
   /**
-   * GET /d2l/api/lp/1.46/enrollments/myenrollments/
-   *
    * Returns one page of the authenticated user's org-unit enrollments.
    * Pass `bookmark` to fetch subsequent pages.
    */
@@ -98,69 +87,47 @@ export class POLITE {
     schema.PagedResultSet<schema.MyOrgUnitInfo>
   > {
     const query = bookmark ? `?bookmark=${encodeURIComponent(bookmark)}` : "";
-    const res = await this.#fetch(`/d2l/api/lp/1.46/enrollments/myenrollments/${query}`);
+    const res = await this.fetch(`/d2l/api/lp/${LP_VERSION}/enrollments/myenrollments/${query}`);
     return schema.pagedResultSet(schema.myOrgUnitInfo).parse(await res.json());
   }
 
   /**
-   * GET /d2l/api/lp/1.46/courses/parentorgunits?orgUnitIdsCSV=…
-   *
    * Returns semester/department parent information for up to 25 course-offering
    * org units at a time.
    */
   async getParentOrgUnits({ orgUnitIdsCSV }: { orgUnitIdsCSV: string }): Promise<schema.CourseParent[]> {
-    const res = await this.#fetch(
-      `/d2l/api/lp/1.46/courses/parentorgunits?orgUnitIdsCSV=${encodeURIComponent(orgUnitIdsCSV)}`,
+    const res = await this.fetch(
+      `/d2l/api/lp/${LP_VERSION}/courses/parentorgunits?orgUnitIdsCSV=${encodeURIComponent(orgUnitIdsCSV)}`,
     );
     return schema.courseParent.array().parse(await res.json());
   }
 
-  // ── Content ─────────────────────────────────────────────────────────────────
-
   /**
-   * GET /d2l/api/le/1.75/{moduleId}/content/toc
-   *
    * Returns the table of contents for a module, including all nested folders
    * (Modules) and topics (Activities).
    */
-  async getModuleTOC({ moduleId }: { moduleId: string }): Promise<schema.TableOfContents> {
-    const res = await this.#fetch(`/d2l/api/le/1.75/${moduleId}/content/toc`);
+  async getModuleToc({ moduleId }: { moduleId: string }): Promise<schema.TableOfContents> {
+    const res = await this.fetch(`/d2l/api/le/${LE_VERSION}/${moduleId}/content/toc`);
     return schema.tableOfContents.parse(await res.json());
-  }
-
-  /**
-   * Fetch a content URL as raw text (used for HTML-type activities).
-   *
-   * `urlOrPath` may be either an absolute URL or a path relative to
-   * `this.baseURL`.
-   */
-  async getContentHTML({ urlOrPath }: { urlOrPath: string }): Promise<string> {
-    return (await this.#fetch(urlOrPath)).text();
   }
 
   /**
    * Return the image URL for a module or organisation.
    */
-  getImageURL(id: string, dim?: { width: number; height: number }): string {
+  getImageUrl(id: string, dim?: { width: number; height: number }): string {
     const query = dim ? `?width=${dim.width}&height=${dim.height}` : "";
-    return `${this.baseURL}/d2l/api/lp/1.46/courses/${id}/image${query}`;
+    return `${this.baseUrl}/d2l/api/lp/1.64/courses/${id}/image${query}`;
   }
 
-  // ── Dropbox / Submissions ────────────────────────────────────────────────────
-
   /**
-   * GET /d2l/api/le/1.75/{moduleId}/dropbox/folders/
-   *
    * Returns all submission dropbox folders in a module.
    */
   async getDropboxFolders({ moduleId }: { moduleId: string }): Promise<schema.DropboxFolder[]> {
-    const res = await this.#fetch(`/d2l/api/le/1.75/${moduleId}/dropbox/folders/`);
+    const res = await this.fetch(`/d2l/api/le/${LE_VERSION}/${moduleId}/dropbox/folders/`);
     return schema.dropboxFolder.array().parse(await res.json());
   }
 
   /**
-   * GET /d2l/api/le/1.75/{moduleId}/dropbox/folders/{dropboxId}/submissions/
-   *
    * Returns the current user's submissions for a dropbox. Returns at most one
    * `EntityDropbox` object (the user's own entry).
    *
@@ -175,24 +142,39 @@ export class POLITE {
     moduleId: string;
     dropboxId: string;
   }): Promise<schema.EntityDropbox[]> {
-    const res = await this.#fetch(`/d2l/api/le/1.75/${moduleId}/dropbox/folders/${dropboxId}/submissions/`);
+    const res = await this.fetch(`/d2l/api/le/${LE_VERSION}/${moduleId}/dropbox/folders/${dropboxId}/submissions/`);
     return schema.entityDropbox
       .array()
       .max(1)
       .parse(await res.json());
   }
 
-  // ── Quizzes ──────────────────────────────────────────────────────────────────
+  /** All of a module's announcements ("news items"). */
+  async getNews({ moduleId }: { moduleId: string }): Promise<schema.NewsItem[]> {
+    const res = await this.fetch(`/d2l/api/le/${LE_VERSION}/${moduleId}/news/`);
+    return schema.newsItem.array().parse(await res.json());
+  }
+
+  /** All of a module's members. */
+  async getClassList({ moduleId }: { moduleId: string }): Promise<schema.ClasslistUser[]> {
+    const res = await this.fetch(`/d2l/api/le/${LE_VERSION}/${moduleId}/classlist/`);
+    return schema.classlistUser.array().parse(await res.json());
+  }
+
+  /** Recent cross-module feed items published after `since`. */
+  async getFeed({ since }: { since: Temporal.Instant }): Promise<schema.UserFeedResource[]> {
+    const res = await this.fetch(`/d2l/api/lp/${LP_VERSION}/feed/?since=${encodeURIComponent(since.toString())}`);
+    return schema.userFeedResource.array().parse(await res.json());
+  }
 
   /**
-   * Fetch one page of quizzes from the given URL or path.
+   * Fetch one page of quizzes from the given URL.
    *
-   * For the first page, pass `/d2l/api/le/1.75/{moduleId}/quizzes/`.
    * The `Next` field of the returned object is the URL for the next page
    * (or `null` if there are no more pages).
    */
-  async getQuizzesPage({ urlOrPath }: { urlOrPath: string }): Promise<schema.ObjectListPage<schema.QuizReadData>> {
-    const res = await this.#fetch(urlOrPath);
+  async getQuizzesPage({ url }: { url: string }): Promise<schema.ObjectListPage<schema.QuizReadData>> {
+    const res = await this.fetch(url);
     return schema.objectListPage(schema.quizReadData).parse(await res.json());
   }
 }

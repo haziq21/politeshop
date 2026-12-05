@@ -7,6 +7,7 @@
 - [Sequences (module content)](#sequences-module-content)
 - [Content media (content-service)](#content-media-content-service)
 - [Announcements](#announcements)
+- [Activity Feed ("latest posts" / Class Stream)](#activity-feed-latest-posts--class-stream)
 - [Folio (people)](#folio-people)
 - [Users](#users)
 - [LTI links](#lti-links)
@@ -330,15 +331,27 @@ The `src` URL is time-limited. Thumbnails are available via a `thumbnail` sub-en
 
 ## Announcements
 
-**Service:** `announcements.api.brightspace.com`
+**Service (preferred):** POLITEMall Valence API (`*.polite.edu.sg`, D2L session cookies)
 
-List all announcements for a module:
+```
+GET /d2l/api/le/1.75/{moduleId}/news/
+```
+
+Returns a plain JSON array of `NewsItem` blocks — no pagination, optional `since` query parameter
+(https://docs.valence.desire2learn.com/res/news.html#News.NewsItem).
+
+This is the better source for announcements: the internal API below returns bare references that
+each need a second request for content.
+
+**Service (internal):** `announcements.api.brightspace.com`
+
+Linked from a module via `rels/organization-announcements`:
 
 ```
 GET /organizations/{moduleId}
 ```
 
-Get a specific announcement:
+A collection of reference entities, each linking to:
 
 ```
 GET /organizations/{moduleId}/announcements/{announcementId}
@@ -358,7 +371,134 @@ GET /organizations/{moduleId}/announcements/{announcementId}
 }
 ```
 
+### Author resolution
+
+The Valence news API exposes the author only as a numeric user ID (`CreatedBy`, `null` when the API
+doesn't identify one). Resolving that ID to a name as a student:
+
+- `users.api.brightspace.com/{userId}` returns `"Anonymous User"` for anyone else (privacy policy).
+- `GET /d2l/api/lp/1.46/users/{userId}` returns 403.
+- The module classlist (`GET /d2l/api/le/1.75/{moduleId}/classlist/`, one request for the whole
+  list — the `/paged/` variant is capped at 25 per page) contains `Identifier` + `DisplayName` for
+  every current member, staff included.
+- The server-rendered view page `GET /d2l/le/news/{moduleId}/{newsItemId}/view` renders
+  `Posted by {name}` even for authors no longer in the classlist. It carries **no user ID**, so it
+  can only be keyed by news item ID. Some items render no author line at all (e.g. `CreatedBy`
+  is `null`).
+
+### LP feed (cross-module)
+
+```
+GET /d2l/api/lp/1.49/feed/?since={ISO timestamp}
+```
+
+Recent activity across all of the user's org units in one cookie-authenticated response: an array
+of `UserFeedResource` blocks (`Type: "News"` wrapping a full `NewsItem` in `Resource`; `ApiViewUrl`
+carries the org unit ID). Without `since`, only items from the last 24 hours are returned. The
+aggregation pool retains recent items only — nothing older than ~80 days came back even with a
+1-year window — so this is an incremental-sync primitive, not an archive. Edited items being
+re-emitted is unverified, so edit detection still needs the per-module listing.
+
+### Navigation-area alerts (the bell)
+
+What the homepage's "Update alerts" / "Subscription alerts" bells load. Cookie-authenticated,
+server-rendered HTML payloads (D2L RPC partials, not JSON):
+
+```
+GET /d2l/NavigationArea/{orgId}/ActivityFeed/GetAlertsDaylight?Category={0|1}&isXhr=true
+GET /d2l/NavigationArea/{orgId}/ActivityFeed/GetMoreAlerts?Category={0|1}&LastMessage={ISO}&isXhr=true
+GET /d2l/activityFeed/checkForNewAlerts?isXhr=true
+```
+
+Category 1 holds recent changes: `Announcements alert` (links to
+`/d2l/le/news/{orgId}/{newsItemId}/view`), `Grades alert`, `Content alert` (new content pages),
+`Assignments alert` (feedback released) — each with an epoch-ms `d2l-fuzzydate data-date`.
+Category 0 holds subscription alerts (icon is the discussions icon; whether it covers activity feed
+posts is unverified — no feed posts existed within the retention window to observe). Pagination is
+a timestamp cursor (`LastMessage` = oldest item seen). Retention is short — cursors older than
+~40 days return HTTP 500 rather than an empty list — so this is a discovery stream like the LP
+feed, not an archive, and it's HTML rather than JSON. The list returned the same items across
+repeated fetches, suggesting it shows history regardless of read state, but whether polling
+consumes the user's bell alerts is unverified. The other notification APIs
+(`notifications.api…/my-notifications/…`, `alerts.api…/notification-alerts`) are only per-org-unit
+todo counters and an unread badge.
+
 ---
+
+## Activity Feed ("latest posts" / Class Stream)
+
+**Service:** `prd.activityfeed.ap-southeast-1.brightspace.com` (fixed regional host — not
+tenant-scoped like the other internal APIs, and not linked from any Siren entity; the module
+homepage's widget calls it directly).
+
+Authentication: the same Bearer JWT as the other internal APIs.
+
+List a module's posts (an Activity Streams / Hydra `OrderedCollectionPage`):
+
+```
+GET /api/v1/d2l:orgUnit:{moduleId}/article
+```
+
+```json
+{
+  "type": "OrderedCollectionPage",
+  "totalItems": 4,
+  "orderedItems": [
+    {
+      "type": "Create",
+      "published": "2024-05-19T07:47:29.471Z",
+      "actor": "https://{tenantId}.enrollments.api.brightspace.com/enrolled-user/{opaque}",
+      "id": "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:468283/article/{uuid}",
+      "object": {
+        "type": "Article",
+        "content": "<p>...</p>",
+        "updated": "2024-05-19T07:49:35.027Z",
+        "attachment": [],
+        "replies": { "...": "Comment Collection, paginated separately" },
+        "pins": { "...": "Pin Collection" }
+      }
+    }
+  ],
+  "next": { "type": "Link", "href": ".../article?from={cursor}&pageSize=10&includePinned=false" }
+}
+```
+
+`next` is absent on the last page; pages hold 10 posts. `object.attachment` holds the post's file
+attachments — in practice images (jpg/png posters), 15 of 41 posts in one account — each a
+`Document` with `url[]` links: a Siren metadata link on `files.api.brightspace.com`, an `alternate`
+direct link on the POLITEMall host (session-cookie authenticated), and an `alternate` data link on
+`files.api` (Bearer). Post bodies rarely embed images inline; announcements are the opposite
+(images inline in `Body.Html`, attachments mostly documents). The widget also fetches
+`/api/v1/profile?orgUnitId={moduleId}` (the current user's profile URLs) and
+`/api/v1/d2l:orgUnit:{moduleId}/pinned-article`.
+
+### Author resolution
+
+`actor` is an opaque `enrolled-user` URL; its last path segment identifies the member. One request
+resolves it to a name, even for members no longer enrolled in the module:
+
+```
+GET https://{tenantId}.enrollments.api.brightspace.com/enrolled-user/{opaque}
+```
+
+```json
+{
+  "class": ["user", "enrolled"],
+  "entities": [
+    {
+      "class": ["display", "name"],
+      "rel": ["https://api.brightspace.com/rels/display-name"],
+      "properties": { "name": "LEE CHIN SENG NP" }
+    },
+    { "class": ["first", "name"], "rel": [".../rels/first-name"], "properties": { "name": "LEE CHIN SENG" } },
+    { "class": ["last", "name"], "rel": [".../rels/last-name"], "properties": { "name": "NP" } },
+    { "class": ["initials"], "rel": [".../rels/initials"], "properties": { "initials": "LN" } }
+  ]
+}
+```
+
+Note: `users.api.brightspace.com/{userId}` (numeric ID) masks everyone else as `"Anonymous User"`,
+so the numeric ID cannot be resolved this way — only the opaque enrolled-user ID works.
 
 ## Folio (people)
 
@@ -452,6 +592,7 @@ Ngee Ann Polytechnic tenant ID: `746e9230-82d6-4d6b-bd68-5aa40aa19cce`
 | `sequences`           | Module content tree                                   |
 | `activities`          | Submission records, content completion, quiz attempts |
 | `announcements`       | Module announcements                                  |
+| `activity feed`       | "Latest posts" widget (regional `prd.*` host)         |
 | `folio`               | Instructor and student lists                          |
 | `weblinks`            | LTI external tool details                             |
 | `content-service`     | Video thumbnails, streaming URLs                      |

@@ -51,13 +51,81 @@ test("getNewFetchToken fails clearly when the homepage has no XSRF token", async
   await expect(polite.getNewFetchToken()).rejects.toThrow("No XSRF token found in homepage");
 });
 
-test("getContentHTML doesn't send the session cookies to another host", async () => {
+const newsItem = {
+  Id: 1171733,
+  Title: "Submission of ASG 1 and Answers to FAQs",
+  Body: { Html: "<p>Due Sunday</p>", Text: "Due Sunday" },
+  Attachments: [{ FileId: 50152677, FileName: "FAQ.docx", Size: 1208905 }],
+  CreatedBy: 233390,
+  CreatedDate: "2026-11-16T04:07:51.830Z",
+  EndDate: null,
+  IsHidden: false,
+  IsPinned: false,
+  IsPublished: true,
+  LastModifiedBy: null,
+  LastModifiedDate: null,
+  StartDate: "2026-11-16T03:33:00.000Z",
+};
+
+test("getNews parses a module's announcements", async () => {
+  const polite = new POLITE({
+    ...credentials,
+    fetch: async (url) =>
+      (url as URL).pathname === "/d2l/api/le/1.100/1044459/news/"
+        ? Response.json([newsItem])
+        : new Response("", { status: 404 }),
+  });
+
+  expect(await polite.getNews({ moduleId: "1044459" })).toEqual([
+    {
+      ...newsItem,
+      StartDate: Temporal.Instant.from("2026-11-16T03:33:00Z"),
+      CreatedDate: Temporal.Instant.from("2026-11-16T04:07:51.830Z"),
+    },
+  ]);
+});
+
+test("getClassList parses the module's members", async () => {
+  const polite = new POLITE({
+    ...credentials,
+    fetch: async (url) =>
+      (url as URL).pathname === "/d2l/api/le/1.100/468283/classlist/"
+        ? Response.json([{ Identifier: "34612", DisplayName: "NP, LEE CHIN SENG" }])
+        : new Response("", { status: 404 }),
+  });
+
+  expect(await polite.getClassList({ moduleId: "468283" })).toEqual([
+    { Identifier: "34612", DisplayName: "NP, LEE CHIN SENG" },
+  ]);
+});
+
+test("getFeed requests feed items published after `since`", async () => {
+  const since = Temporal.Instant.from("2026-11-01T00:00:00Z");
+  const polite = new POLITE({
+    ...credentials,
+    fetch: async (url) =>
+      `${(url as URL).pathname}${(url as URL).search}` ===
+      `/d2l/api/lp/1.64/feed/?since=${encodeURIComponent(since.toString())}`
+        ? Response.json([
+            {
+              Type: "News",
+              MessageMetaData: { ApiViewUrl: "/d2l/api/le/1.100/468283/news/1171733" },
+              Resource: { ...newsItem },
+            },
+          ])
+        : new Response("", { status: 404 }),
+  });
+
+  expect(await polite.getFeed({ since })).toHaveLength(1);
+});
+
+test("fetch doesn't send the session cookies to another host", async () => {
   const polite = new POLITE({
     ...credentials,
     fetch: async (_url, init) => new Response(new Headers(init?.headers).get("Cookie") ?? "no cookie"),
   });
 
-  expect(await polite.getContentHTML({ urlOrPath: "https://evil.example.com/page.html" })).toBe("no cookie");
+  expect(await (await polite.fetch("https://evil.example.com/page.html")).text()).toBe("no cookie");
 });
 
 test("aborting the signal cancels in-flight requests", async () => {

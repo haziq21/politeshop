@@ -2,8 +2,6 @@ import { z } from "zod";
 
 import { arrEq } from "../utils/array";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
 export type SirenLink = { class?: string[]; rel: string[]; href: string };
 
 export type SirenAction = {
@@ -15,8 +13,6 @@ export type SirenAction = {
   title?: string;
   type?: string;
 };
-
-// ── SirenEntity class ─────────────────────────────────────────────────────────
 
 export class SirenEntity {
   class: (string | null | undefined)[];
@@ -45,8 +41,6 @@ export class SirenEntity {
     this.href = data.href;
   }
 
-  // ── Sub-entity lookup ───────────────────────────────────────────────────────
-
   findChild(query: { class: string | string[] } | { rel: string | string[] }): SirenEntity | undefined {
     if ("class" in query) {
       const cls = query.class;
@@ -65,8 +59,6 @@ export class SirenEntity {
     if (!result) throw new Error(`No child entity found matching query: ${JSON.stringify(query)}`);
     return result;
   }
-
-  // ── Link lookup ─────────────────────────────────────────────────────────────
 
   findLink(query: { class: string | string[] } | { rel: string | string[] }): SirenLink | undefined {
     if ("class" in query) {
@@ -87,8 +79,6 @@ export class SirenEntity {
     return result;
   }
 
-  // ── Action lookup ───────────────────────────────────────────────────────────
-
   findAction(query: { name: string }): SirenAction | undefined {
     return this.actions?.find((a) => a.name === query.name);
   }
@@ -99,8 +89,6 @@ export class SirenEntity {
     return result;
   }
 }
-
-// ── Zod schema ────────────────────────────────────────────────────────────────
 
 export const sirenEntity: z.ZodType<SirenEntity, unknown> = z.lazy(() =>
   z

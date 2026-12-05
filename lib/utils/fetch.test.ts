@@ -3,10 +3,10 @@ import { expect, test } from "vite-plus/test";
 import { HTTPError } from "../errors";
 import { createFetch } from "./fetch";
 
-const baseURL = "https://a.example.com";
+const baseUrl = "https://a.example.com";
 
 test("relative paths are resolved against the base URL", async () => {
-  const api = createFetch({ baseURL, headers: {}, fetch: async (url) => new Response((url as URL).href) });
+  const api = createFetch({ baseUrl, headers: {}, fetch: async (url) => new Response((url as URL).href) });
 
   const res = await api("/path?q=1");
 
@@ -15,7 +15,7 @@ test("relative paths are resolved against the base URL", async () => {
 
 test("requests carry the default headers along with their own", async () => {
   const api = createFetch({
-    baseURL,
+    baseUrl,
     headers: { Authorization: "Bearer abc" },
     fetch: async (_url, init) => Response.json(Object.fromEntries(new Headers(init?.headers))),
   });
@@ -27,7 +27,7 @@ test("requests carry the default headers along with their own", async () => {
 
 test("the default headers are only sent to the base URL's origin", async () => {
   const api = createFetch({
-    baseURL,
+    baseUrl,
     headers: { Cookie: "secret" },
     fetch: async (_url, init) => new Response(new Headers(init?.headers).get("Cookie") ?? "none"),
   });
@@ -41,7 +41,7 @@ test("the default headers are only sent to the base URL's origin", async () => {
 
 test("a Request keeps its own method and headers, and gets the default headers", async () => {
   const api = createFetch({
-    baseURL,
+    baseUrl,
     headers: { Cookie: "secret" },
     fetch: async (input, init) => {
       const sent = new Request(input, init);
@@ -56,7 +56,7 @@ test("a Request keeps its own method and headers, and gets the default headers",
 
 test("init replaces a Request's own headers and signal, as in fetch", async () => {
   const api = createFetch({
-    baseURL,
+    baseUrl,
     headers: { Cookie: "secret" },
     fetch: async (input, init) => {
       init?.signal?.throwIfAborted();
@@ -71,7 +71,7 @@ test("init replaces a Request's own headers and signal, as in fetch", async () =
 });
 
 test("a failed response throws an HTTPError with its status and URL", async () => {
-  const api = createFetch({ baseURL, headers: {}, fetch: async () => new Response("nope", { status: 502 }) });
+  const api = createFetch({ baseUrl, headers: {}, fetch: async () => new Response("nope", { status: 502 }) });
 
   const error = await api("/x").catch((e) => e);
 
@@ -83,7 +83,7 @@ test("a failed response throws an HTTPError with its status and URL", async () =
 test("aborting the client's signal cancels in-flight requests", async () => {
   const controller = new AbortController();
   const api = createFetch({
-    baseURL,
+    baseUrl,
     headers: {},
     signal: controller.signal,
     fetch: (_url, init) =>
@@ -99,7 +99,7 @@ test("aborting the client's signal cancels in-flight requests", async () => {
 test("aborting the signal passed with a single request cancels it too", async () => {
   const controller = new AbortController();
   const api = createFetch({
-    baseURL,
+    baseUrl,
     headers: {},
     fetch: (_url, init) =>
       new Promise((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))),

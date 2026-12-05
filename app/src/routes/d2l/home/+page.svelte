@@ -65,7 +65,7 @@
   <ThemeToggle />
 </header>
 
-<img src={organization.bannerImageURL} alt="Banner" class="h-50 w-full object-cover" draggable="false" />
+<img src={organization.bannerImageUrl} alt="Banner" class="h-50 w-full object-cover" draggable="false" />
 <div class="mx-auto w-full max-w-page">
   <h1 class="mx-35 mt-10 text-3xl font-semibold">{organization.name}</h1>
 

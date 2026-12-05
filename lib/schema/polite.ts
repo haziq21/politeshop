@@ -8,8 +8,6 @@ import { z } from "zod";
 
 import { instant } from "./temporal";
 
-// ── Auth ──────────────────────────────────────────────────────────────────────
-
 /** Response from GET /d2l/lp/auth/oauth2/token */
 export const brightspaceToken = z.object({
   access_token: z.string(),
@@ -17,8 +15,6 @@ export const brightspaceToken = z.object({
 });
 
 export type BrightspaceToken = z.infer<typeof brightspaceToken>;
-
-// ── Users ─────────────────────────────────────────────────────────────────────
 
 /** https://docs.valence.desire2learn.com/res/user.html#User.WhoAmIUser */
 export const whoAmIUser = z.object({
@@ -32,8 +28,6 @@ export const whoAmIUser = z.object({
 
 export type WhoAmIUser = z.infer<typeof whoAmIUser>;
 
-// ── Organization ──────────────────────────────────────────────────────────────
-
 /** https://docs.valence.desire2learn.com/res/orgunit.html#Org.Organization */
 export const organization = z.object({
   Identifier: z.string(),
@@ -42,8 +36,6 @@ export const organization = z.object({
 });
 
 export type Organization = z.infer<typeof organization>;
-
-// ── Enrollments ───────────────────────────────────────────────────────────────
 
 /** https://docs.valence.desire2learn.com/res/enroll.html#Enrollment.MyOrgUnitInfo */
 export const myOrgUnitInfo = z.object({
@@ -78,8 +70,6 @@ export const courseParent = z.object({
 });
 
 export type CourseParent = z.infer<typeof courseParent>;
-
-// ── Content / Table of Contents ───────────────────────────────────────────────
 
 const richText = z.object({
   Text: z.string(),
@@ -117,7 +107,7 @@ export const tocTopic = z
       .or(z.object({ IsBroken: z.literal(true), Url: z.string().nullable() })),
   );
 
-export type TOCTopic = z.infer<typeof tocTopic>;
+export type TocTopic = z.infer<typeof tocTopic>;
 
 const baseModule = z.object({
   ModuleId: z.number(),
@@ -127,13 +117,13 @@ const baseModule = z.object({
   Topics: tocTopic.array(),
 });
 
-export type TOCModule = z.infer<typeof baseModule> & { Modules: TOCModule[] };
+export type TocModule = z.infer<typeof baseModule> & { Modules: TocModule[] };
 
 /**
  * Brightspace calls these "Module" objects but POLITELib calls them "activity folders".
  * `ToC.Module` of https://docs.valence.desire2learn.com/res/content.html#ToC.TableOfContents
  */
-export const tocModule: z.ZodType<TOCModule> = baseModule.extend({
+export const tocModule: z.ZodType<TocModule> = baseModule.extend({
   Modules: z.lazy(() => tocModule.array()),
 });
 
@@ -143,8 +133,6 @@ export const tableOfContents = z.object({
 });
 
 export type TableOfContents = z.infer<typeof tableOfContents>;
-
-// ── Dropbox / Submissions ─────────────────────────────────────────────────────
 
 const file = z.object({
   FileId: z.number(),
@@ -188,7 +176,47 @@ export const dropboxFolder = z.object({
 
 export type DropboxFolder = z.infer<typeof dropboxFolder>;
 
-// ── Quizzes ───────────────────────────────────────────────────────────────────
+/**
+ * `News.NewsItem` of https://docs.valence.desire2learn.com/res/news.html#News.NewsItem
+ *
+ * `CreatedBy` is `null` when the API doesn't identify an author.
+ */
+export const newsItem = z.object({
+  Id: z.number(),
+  Title: z.string(),
+  Body: z.object({ Text: z.string().nullable(), Html: z.string().nullable() }),
+  Attachments: file.array(),
+  CreatedBy: z.number().nullable(),
+  CreatedDate: instant.nullable(),
+  LastModifiedBy: z.number().nullable(),
+  LastModifiedDate: instant.nullable(),
+  StartDate: instant.nullable(),
+  EndDate: instant.nullable(),
+  IsHidden: z.boolean(),
+  /** Absent on news items returned by the LP feed. */
+  IsPinned: z.boolean().optional(),
+  IsPublished: z.boolean(),
+});
+
+export type NewsItem = z.infer<typeof newsItem>;
+
+/** `Feed.UserFeedResource` of https://docs.valence.desire2learn.com/res/news.html#Feed.UserFeedResource */
+export const userFeedResource = z.object({
+  Type: z.string(),
+  /** API URL of the wrapped resource; carries the org unit ID for news items. */
+  MessageMetaData: z.object({ ApiViewUrl: z.string() }),
+  Resource: newsItem,
+});
+
+export type UserFeedResource = z.infer<typeof userFeedResource>;
+
+/** `Enrollment.ClasslistUser` of https://docs.valence.desire2learn.com/res/enroll.html#Enrollment.ClasslistUser */
+export const classlistUser = z.object({
+  Identifier: z.string(),
+  DisplayName: z.string(),
+});
+
+export type ClasslistUser = z.infer<typeof classlistUser>;
 
 /** https://docs.valence.desire2learn.com/res/quiz.html#Quiz.QuizReadData */
 export const quizReadData = z.object({
@@ -220,8 +248,6 @@ export const quizReadData = z.object({
 });
 
 export type QuizReadData = z.infer<typeof quizReadData>;
-
-// ── Pagination helpers ────────────────────────────────────────────────────────
 
 /**
  * Wraps a schema in an

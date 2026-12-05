@@ -14,8 +14,8 @@ export const reroute: Reroute = ({ url }) => {
   let activityId: string | undefined;
   try {
     const re = RegExp(String.raw`^/${moduleId}/activity/(\d+)$`);
-    const entURL = new URL(url.searchParams.get("url") ?? "");
-    activityId = entURL.pathname.match(re)?.[1];
+    const entUrl = new URL(url.searchParams.get("url") ?? "");
+    activityId = entUrl.pathname.match(re)?.[1];
   } catch {
     error(404, "Not found");
   }
