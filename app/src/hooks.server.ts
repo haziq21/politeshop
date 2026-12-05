@@ -45,8 +45,8 @@ export const handle: Handle = async ({ event, resolve }) => {
   } catch (error) {
     console.log("failed to fetch partial user:", error);
     const { pathname, search, hash } = event.url;
-    const loginURL = `/d2l/login?sessionExpired=1&target=${encodeURIComponent(pathname + search + hash)}`;
-    redirect(302, loginURL);
+    const loginUrl = `/d2l/login?sessionExpired=1&target=${encodeURIComponent(pathname + search + hash)}`;
+    redirect(302, loginUrl);
   }
 
   if (await queries.userExists(partialUser.id)) {

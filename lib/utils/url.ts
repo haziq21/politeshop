@@ -18,7 +18,7 @@ export function lastPathComponent(url: string | URL): string {
  *
  * Returns `undefined` if the URL does not contain recognisable expiry information.
  */
-export function getURLExpiry(url: string): Temporal.Instant | undefined {
+export function getUrlExpiry(url: string): Temporal.Instant | undefined {
   const urlObj = new URL(url);
 
   if (urlObj.hostname.endsWith(".amazonaws.com")) {

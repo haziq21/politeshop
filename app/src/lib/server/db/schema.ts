@@ -6,7 +6,7 @@ import { date, timestamptz } from "./temporal";
 export const organization = pgTable("organization", {
   id: text().primaryKey(),
   name: text().notNull(),
-  bannerImageURL: text("banner_image_url"),
+  bannerImageUrl: text("banner_image_url"),
   academicCalendarLink: text("academic_calendar_link"),
 });
 
@@ -53,7 +53,7 @@ export const module = pgTable("module", {
   semesterId: text("semester_id")
     .notNull()
     .references(() => semester.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  imageIconURL: text("image_icon_url"),
+  imageIconUrl: text("image_icon_url"),
 });
 
 export const userModule = pgTable(
@@ -123,19 +123,19 @@ export const docEmbedActivity = pgTable("doc_embed_activity", {
   id: text()
     .primaryKey()
     .references(() => baseActivity.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  sourceURL: text("source_url").notNull(),
-  previewURL: text("preview_url"),
-  previewURLExpiry: timestamptz("preview_url_expiry"),
+  sourceUrl: text("source_url").notNull(),
+  previewUrl: text("preview_url"),
+  previewUrlExpiry: timestamptz("preview_url_expiry"),
 });
 
 export const videoEmbedActivity = pgTable("video_embed_activity", {
   id: text()
     .primaryKey()
     .references(() => baseActivity.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  sourceURL: text("source_url").notNull(),
-  sourceURLExpiry: timestamptz("source_url_expiry"),
-  thumbnailURL: text("thumbnail_url"),
-  thumbnailURLExpiry: timestamptz("thumbnail_url_expiry"),
+  sourceUrl: text("source_url").notNull(),
+  sourceUrlExpiry: timestamptz("source_url_expiry"),
+  thumbnailUrl: text("thumbnail_url"),
+  thumbnailUrlExpiry: timestamptz("thumbnail_url_expiry"),
 });
 
 export const submissionActivity = pgTable("submission_activity", {

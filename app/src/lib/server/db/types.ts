@@ -31,7 +31,7 @@ export type SemesterBreak = typeof semesterBreak.$inferInsert;
 export type BaseActivity = typeof baseActivity.$inferInsert;
 
 export type FolderActivity = BaseActivity & { type: "folder" } & typeof folderActivity.$inferInsert;
-export type HTMLActivity = BaseActivity & { type: "html" } & typeof htmlActivity.$inferInsert;
+export type HtmlActivity = BaseActivity & { type: "html" } & typeof htmlActivity.$inferInsert;
 export type WebEmbedActivity = BaseActivity & { type: "web_embed" } & typeof webEmbedActivity.$inferInsert;
 export type DocEmbedActivity = BaseActivity & { type: "doc_embed" } & typeof docEmbedActivity.$inferInsert;
 export type VideoEmbedActivity = BaseActivity & { type: "video_embed" } & typeof videoEmbedActivity.$inferInsert;
@@ -41,7 +41,7 @@ export type UnknownActivity = BaseActivity & { type: "unknown" };
 
 export type AnyActivity =
   | FolderActivity
-  | HTMLActivity
+  | HtmlActivity
   | WebEmbedActivity
   | DocEmbedActivity
   | VideoEmbedActivity

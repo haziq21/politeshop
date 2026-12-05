@@ -69,14 +69,12 @@ const quiz = {
   Shuffle: false,
 };
 
-// ── User & institution ────────────────────────────────────────────────────────
-
 test("getUser returns the user's ID and first name", async () => {
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/lp/1.0/users/whoami": {
+      "/d2l/api/lp/1.64/users/whoami": {
         Identifier: "42",
         FirstName: "Sam",
         LastName: "Tan",
@@ -89,29 +87,27 @@ test("getUser returns the user's ID and first name", async () => {
   expect(await lib.getUser()).toEqual({ id: "42", name: "Sam" });
 });
 
-test("getImageURL builds the image URL for an institution or module", () => {
+test("getImageUrl builds the image URL for an institution or module", () => {
   const lib = new POLITELib({ ...credentials, d2lFetchToken: validToken });
 
-  expect(lib.getImageURL("org-1", { width: 10, height: 20 })).toBe(
-    "https://nplms.polite.edu.sg/d2l/api/lp/1.46/courses/org-1/image?width=10&height=20",
+  expect(lib.getImageUrl("org-1", { width: 10, height: 20 })).toBe(
+    "https://nplms.polite.edu.sg/d2l/api/lp/1.64/courses/org-1/image?width=10&height=20",
   );
 });
-
-// ── Modules & semesters ───────────────────────────────────────────────────────
 
 test("getModules skips non-course enrollments, follows pagination and defaults a missing code to empty", async () => {
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/lp/1.46/enrollments/myenrollments/": {
+      "/d2l/api/lp/1.64/enrollments/myenrollments/": {
         PagingInfo: { Bookmark: "page-2", HasMoreItems: true },
         Items: [
           { OrgUnit: { ...course, Id: 1, Name: "Module 1", Code: "M1" } },
           { OrgUnit: { ...course, Id: 99, Name: "Department", Code: "D", Type: { Id: 1, Code: "", Name: "" } } },
         ],
       },
-      "/d2l/api/lp/1.46/enrollments/myenrollments/?bookmark=page-2": {
+      "/d2l/api/lp/1.64/enrollments/myenrollments/?bookmark=page-2": {
         PagingInfo: { Bookmark: "", HasMoreItems: false },
         Items: [{ OrgUnit: { ...course, Id: 2, Name: "Module 2", Code: null } }],
       },
@@ -129,7 +125,7 @@ test("getSemesters returns one semester per module, in order", async () => {
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/lp/1.46/courses/parentorgunits": [
+      "/d2l/api/lp/1.64/courses/parentorgunits": [
         { CourseOfferingId: "1", Semester: { Identifier: "s1", Name: " Sem 1 ", Code: "" }, Department: department },
         { CourseOfferingId: "2", Semester: { Identifier: "s2", Name: "Sem 2", Code: "" }, Department: department },
         { CourseOfferingId: "3", Semester: { Identifier: "s1", Name: " Sem 1 ", Code: "" }, Department: department },
@@ -165,14 +161,12 @@ test("getSemesters asks for parent org units 25 modules at a time", async () => 
   expect(await lib.getSemesters(ids)).toHaveLength(26);
 });
 
-// ── Module activities ─────────────────────────────────────────────────────────
-
 test("getModuleActivities lists each folder before its contents and leaves out broken topics", async () => {
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/content/toc": {
+      "/d2l/api/le/1.100/m1/content/toc": {
         Modules: [
           {
             ModuleId: 1,
@@ -209,7 +203,7 @@ test("getModuleActivities stores the content of an HTML page", async () => {
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/content/toc": weekToc([{ ...fileTopic, Url: "/content/intro.html" }]),
+      "/d2l/api/le/1.100/m1/content/toc": weekToc([{ ...fileTopic, Url: "/content/intro.html" }]),
       "/content/intro.html": "<p>Hello</p>",
     }),
   });
@@ -220,12 +214,12 @@ test("getModuleActivities stores the content of an HTML page", async () => {
 });
 
 test("getModuleActivities gives a converted document a preview URL and its expiry", async () => {
-  const previewURL = "https://bucket.s3.amazonaws.com/p.pdf?X-Amz-Date=2026-03-18T04:00:00Z&X-Amz-Expires=3600";
+  const previewUrl = "https://bucket.s3.amazonaws.com/p.pdf?X-Amz-Date=2026-03-18T04:00:00Z&X-Amz-Expires=3600";
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/content/toc": weekToc([fileTopic]),
+      "/d2l/api/le/1.100/m1/content/toc": weekToc([fileTopic]),
       "/m1/activity/100": {
         class: ["activity"],
         entities: [
@@ -234,7 +228,7 @@ test("getModuleActivities gives a converted document a preview URL and its expir
             entities: [
               {
                 class: ["file"],
-                links: [{ class: ["pdf", "d2l-converted-doc"], rel: ["alternate"], href: previewURL }],
+                links: [{ class: ["pdf", "d2l-converted-doc"], rel: ["alternate"], href: previewUrl }],
               },
             ],
           },
@@ -247,9 +241,9 @@ test("getModuleActivities gives a converted document a preview URL and its expir
 
   expect(doc).toMatchObject({
     type: "doc_embed",
-    sourceURL: "https://nplms.polite.edu.sg/content/slides.pptx",
-    previewURL,
-    previewURLExpiry: Temporal.Instant.from("2026-03-18T05:00:00Z"),
+    sourceUrl: "https://nplms.polite.edu.sg/content/slides.pptx",
+    previewUrl,
+    previewUrlExpiry: Temporal.Instant.from("2026-03-18T05:00:00Z"),
   });
 });
 
@@ -258,7 +252,7 @@ test("getModuleActivities keeps a document that is still being converted, withou
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/content/toc": weekToc([fileTopic]),
+      "/d2l/api/le/1.100/m1/content/toc": weekToc([fileTopic]),
       "/m1/activity/100": {
         class: ["activity"],
         entities: [{ class: ["activity", "file-activity"], entities: [{ class: ["file", "processing"] }] }],
@@ -268,7 +262,7 @@ test("getModuleActivities keeps a document that is still being converted, withou
 
   const [, doc] = await lib.getModuleActivities({ moduleId: "m1" });
 
-  expect(doc).toMatchObject({ type: "doc_embed", previewURL: undefined, previewURLExpiry: undefined });
+  expect(doc).toMatchObject({ type: "doc_embed", previewUrl: undefined, previewUrlExpiry: undefined });
 });
 
 test("getModuleActivities gives a video its media and thumbnail URLs with their expiry", async () => {
@@ -276,7 +270,7 @@ test("getModuleActivities gives a video its media and thumbnail URLs with their 
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/content/toc": weekToc([{ ...fileTopic, TypeIdentifier: "ContentService", Url: "x" }]),
+      "/d2l/api/le/1.100/m1/content/toc": weekToc([{ ...fileTopic, TypeIdentifier: "ContentService", Url: "x" }]),
       "/topics/m1/100/media": {
         class: ["media"],
         properties: { src: "https://t.content-service.brightspace.com/v.mp4?Expires=1773810000" },
@@ -294,10 +288,10 @@ test("getModuleActivities gives a video its media and thumbnail URLs with their 
 
   expect(video).toMatchObject({
     type: "video_embed",
-    sourceURL: "https://t.content-service.brightspace.com/v.mp4?Expires=1773810000",
-    sourceURLExpiry: Temporal.Instant.fromEpochMilliseconds(1773810000 * 1000),
-    thumbnailURL: "https://t.example.com/thumb.png",
-    thumbnailURLExpiry: Temporal.Instant.fromEpochMilliseconds(1773900000 * 1000),
+    sourceUrl: "https://t.content-service.brightspace.com/v.mp4?Expires=1773810000",
+    sourceUrlExpiry: Temporal.Instant.fromEpochMilliseconds(1773810000 * 1000),
+    thumbnailUrl: "https://t.example.com/thumb.png",
+    thumbnailUrlExpiry: Temporal.Instant.fromEpochMilliseconds(1773900000 * 1000),
   });
 });
 
@@ -306,7 +300,7 @@ test("getModuleActivities points submission and quiz topics at their tool item, 
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/content/toc": weekToc([
+      "/d2l/api/le/1.100/m1/content/toc": weekToc([
         { ...fileTopic, Identifier: "1", ActivityType: 3, ToolItemId: 55 },
         { ...fileTopic, Identifier: "2", ActivityType: 4, ToolItemId: 66 },
         { ...fileTopic, Identifier: "3", ActivityType: 9 },
@@ -322,14 +316,12 @@ test("getModuleActivities points submission and quiz topics at their tool item, 
   ]);
 });
 
-// ── Dropboxes & submissions ───────────────────────────────────────────────────
-
 test("getSubmissionDropboxes returns each dropbox's dates, leaving out the ones it doesn't have", async () => {
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/dropbox/folders/": [
+      "/d2l/api/le/1.100/m1/dropbox/folders/": [
         {
           ...dropbox,
           DueDate: "2026-03-19T12:00:00.000Z",
@@ -364,7 +356,7 @@ test("getSubmissions returns the user's submissions to a dropbox", async () => {
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/dropbox/folders/d1/submissions/": [
+      "/d2l/api/le/1.100/m1/dropbox/folders/d1/submissions/": [
         {
           Entity: { DisplayName: "Sam", EntityId: 1, EntityType: "User", Active: true },
           Status: 1,
@@ -393,7 +385,7 @@ test("getSubmissions returns nothing when the user hasn't submitted to the dropb
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
-    fetch: serve({ "/d2l/api/le/1.75/m1/dropbox/folders/d1/submissions/": [] }),
+    fetch: serve({ "/d2l/api/le/1.100/m1/dropbox/folders/d1/submissions/": [] }),
   });
 
   expect(await lib.getSubmissions({ moduleId: "m1", dropboxId: "d1" })).toEqual([]);
@@ -404,8 +396,8 @@ test("getSubmissions falls back to Brightspace for a closed dropbox, which POLIT
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/dropbox/folders/d1/submissions/": new Response("", { status: 403 }),
-      "/d2l/api/lp/1.46/organization/info": { Identifier: "org-1", Name: "Poly", TimeZone: "UTC" },
+      "/d2l/api/le/1.100/m1/dropbox/folders/d1/submissions/": new Response("", { status: 403 }),
+      "/d2l/api/lp/1.64/organization/info": { Identifier: "org-1", Name: "Poly", TimeZone: "UTC" },
       "/old/activities/org-1_2000_d1/usages/m1/users/12345": {
         class: ["root"],
         entities: [
@@ -439,24 +431,22 @@ test("getSubmissions doesn't fall back to Brightspace when POLITE fails for any 
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
-    fetch: serve({ "/d2l/api/le/1.75/m1/dropbox/folders/d1/submissions/": new Response("", { status: 500 }) }),
+    fetch: serve({ "/d2l/api/le/1.100/m1/dropbox/folders/d1/submissions/": new Response("", { status: 500 }) }),
   });
 
   await expect(lib.getSubmissions({ moduleId: "m1", dropboxId: "d1" })).rejects.toThrow("Received 500");
 });
-
-// ── Quizzes ───────────────────────────────────────────────────────────────────
 
 test("getQuizzes follows pages, and accepts a quiz with no start, end or due date", async () => {
   const lib = new POLITELib({
     ...credentials,
     d2lFetchToken: validToken,
     fetch: serve({
-      "/d2l/api/le/1.75/m1/quizzes/": {
-        Next: "/d2l/api/le/1.75/m1/quizzes/?bookmark=2",
+      "/d2l/api/le/1.100/m1/quizzes/": {
+        Next: "/d2l/api/le/1.100/m1/quizzes/?bookmark=2",
         Objects: [{ ...quiz, Name: "Quiz A" }],
       },
-      "/d2l/api/le/1.75/m1/quizzes/?bookmark=2": {
+      "/d2l/api/le/1.100/m1/quizzes/?bookmark=2": {
         Next: null,
         Objects: [{ ...quiz, QuizId: 2, Name: "Quiz B", StartDate: null, EndDate: null, DueDate: null }],
       },
@@ -495,8 +485,6 @@ test("aborting the signal also stops a Brightspace request made after a token re
   await expect(request).rejects.toThrow("aborted");
 });
 
-// ── Brightspace token ─────────────────────────────────────────────────────────
-
 const tokenEndpoints = {
   "/d2l/home": `<script>localStorage.setItem('XSRF.Token','xsrf');</script>`,
   "/d2l/lp/auth/oauth2/token": { access_token: validToken, expires_at: 0 },
@@ -533,4 +521,293 @@ test("concurrent brightspace requests share one token fetch", async () => {
   await Promise.all(Array.from({ length: 5 }, () => getMedia(lib)));
 
   expect(tokenRequests(fetch)).toEqual(["/d2l/home", "/d2l/lp/auth/oauth2/token"]);
+});
+
+const newsItem = {
+  Id: 1171733,
+  Title: "Submission of ASG 1 and Answers to FAQs",
+  Body: { Html: "<p>Due Sunday</p>", Text: "Due Sunday" },
+  Attachments: [{ FileId: 50152677, FileName: "FAQ.docx", Size: 1208905 }],
+  CreatedBy: 233390,
+  CreatedDate: "2026-11-16T04:07:51.830Z",
+  EndDate: null,
+  IsHidden: false,
+  IsPinned: true,
+  IsPublished: true,
+  LastModifiedBy: 233390,
+  LastModifiedDate: "2026-11-16T06:51:18.830Z",
+  ShowOnlyInCourseOfferings: false,
+  StartDate: "2026-11-16T03:33:00.000Z",
+};
+
+test("getModuleAnnouncements maps news items, tolerating a deleted author", async () => {
+  const lib = new POLITELib({
+    ...credentials,
+    d2lFetchToken: validToken,
+    fetch: serve({
+      "/d2l/api/le/1.100/1044459/news/": [newsItem, { ...newsItem, Id: 1, CreatedBy: null, IsPinned: false }],
+    }),
+  });
+
+  const expected = {
+    id: "1171733",
+    moduleId: "1044459",
+    title: "Submission of ASG 1 and Answers to FAQs",
+    content: "<p>Due Sunday</p>",
+    postedAt: Temporal.Instant.from("2026-11-16T03:33:00.000Z"),
+    createdAt: Temporal.Instant.from("2026-11-16T04:07:51.830Z"),
+    editedAt: Temporal.Instant.from("2026-11-16T06:51:18.830Z"),
+    authorUserId: "233390",
+    attachments: [
+      {
+        id: "50152677",
+        name: "FAQ.docx",
+        size: 1208905,
+        url: "https://nplms.polite.edu.sg/d2l/api/le/1.100/1044459/news/1171733/attachments/50152677",
+      },
+    ],
+    pinned: true,
+  };
+
+  expect(await lib.getModuleAnnouncements({ moduleId: "1044459" })).toEqual([
+    expected,
+    {
+      ...expected,
+      id: "1",
+      authorUserId: null,
+      pinned: false,
+      attachments: [
+        {
+          ...expected.attachments[0]!,
+          url: "https://nplms.polite.edu.sg/d2l/api/le/1.100/1044459/news/1/attachments/50152677",
+        },
+      ],
+    },
+  ]);
+});
+
+const feedItem = {
+  type: "Create",
+  published: "2024-05-19T07:47:29.471Z",
+  actor: "https://11111111-1111-4111-8111-111111111111.enrollments.api.brightspace.com/enrolled-user/e1",
+  id: "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:468283/article/a1",
+  object: {
+    type: "Article",
+    content: "<p>hi</p>",
+    attachment: [
+      {
+        id: "att-1",
+        name: "poster.jpg",
+        type: "Document",
+        url: [
+          {
+            href: "https://11111111-1111-4111-8111-111111111111.files.api.brightspace.com/6665_645000_468283/usages/468283?topicId=-1&fileId=cG9zdGVyLmpwZw",
+            mediaType: "application/vnd.siren+json",
+            rel: ["https://files.api.brightspace.com/rels/files"],
+          },
+          {
+            href: "https://nplms.polite.edu.sg/content/enforced/468283-24S1/poster.jpg",
+            mediaType: "image/jpeg",
+            rel: ["alternate"],
+          },
+          {
+            href: "https://11111111-1111-4111-8111-111111111111.files.api.brightspace.com/6665_645000_468283/usages/468283/data?fileId=cG9zdGVyLmpwZw",
+            mediaType: "image/jpeg",
+            rel: ["alternate"],
+          },
+        ],
+      },
+    ],
+  },
+};
+
+test("getModulePosts follows the feed's pagination and extracts the author's enrolled-user id", async () => {
+  const lib = new POLITELib({
+    ...credentials,
+    d2lFetchToken: validToken,
+    fetch: serve({
+      "/api/v1/d2l:orgUnit:468283/article": {
+        type: "OrderedCollectionPage",
+        orderedItems: [feedItem],
+        next: {
+          type: "Link",
+          href: "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:468283/article?from=x&pageSize=10",
+        },
+      },
+      "/api/v1/d2l:orgUnit:468283/article?from=x&pageSize=10": {
+        type: "OrderedCollectionPage",
+        orderedItems: [
+          {
+            ...feedItem,
+            id: feedItem.id.replace("a1", "a2"),
+            object: { type: "Article", content: "<p>hi</p>", updated: "2024-05-20T08:00:00.000Z" },
+          },
+        ],
+      },
+    }),
+  });
+
+  expect(await lib.getModulePosts({ moduleId: "468283" })).toEqual([
+    {
+      id: "a1",
+      moduleId: "468283",
+      content: "<p>hi</p>",
+      postedAt: Temporal.Instant.from("2024-05-19T07:47:29.471Z"),
+      authorEnrolledUserId: "e1",
+      attachments: [
+        { id: "att-1", name: "poster.jpg", url: "https://nplms.polite.edu.sg/content/enforced/468283-24S1/poster.jpg" },
+      ],
+    },
+    {
+      id: "a2",
+      moduleId: "468283",
+      content: "<p>hi</p>",
+      postedAt: Temporal.Instant.from("2024-05-19T07:47:29.471Z"),
+      editedAt: Temporal.Instant.from("2024-05-20T08:00:00.000Z"),
+      authorEnrolledUserId: "e1",
+      attachments: [],
+    },
+  ]);
+});
+
+test("getModulePosts fails loudly on an attachment without a POLITEMall-hosted link", async () => {
+  const lib = new POLITELib({
+    ...credentials,
+    d2lFetchToken: validToken,
+    fetch: serve({
+      "/api/v1/d2l:orgUnit:468283/article": {
+        type: "OrderedCollectionPage",
+        orderedItems: [
+          {
+            ...feedItem,
+            object: {
+              ...feedItem.object,
+              attachment: [
+                {
+                  id: "att-1",
+                  name: "flyer.png",
+                  type: "Document",
+                  url: [
+                    {
+                      href: "https://11111111-1111-4111-8111-111111111111.files.api.brightspace.com/6665_645000_468283/usages/468283/data?fileId=Zmx5ZXIucG5n",
+                      mediaType: "image/png",
+                      rel: ["alternate"],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  });
+
+  await expect(lib.getModulePosts({ moduleId: "468283" })).rejects.toThrow("no POLITEMall-hosted link");
+});
+
+test("getClassList maps the module's members", async () => {
+  const lib = new POLITELib({
+    ...credentials,
+    d2lFetchToken: validToken,
+    fetch: serve({
+      "/d2l/api/le/1.100/468283/classlist/": [{ Identifier: "34612", DisplayName: "NP, LEE CHIN SENG" }],
+    }),
+  });
+
+  expect(await lib.getClassList({ moduleId: "468283" })).toEqual([{ id: "34612", name: "NP, LEE CHIN SENG" }]);
+});
+
+test("getEnrolledUser resolves the enrolled-user id to a display name", async () => {
+  const lib = new POLITELib({
+    ...credentials,
+    d2lFetchToken: validToken,
+    fetch: serve({
+      "/enrolled-user/e1": {
+        class: ["user", "enrolled"],
+        entities: [
+          {
+            class: ["display", "name"],
+            rel: ["https://api.brightspace.com/rels/display-name"],
+            properties: { name: "LEE CHIN SENG NP" },
+          },
+          {
+            class: ["first", "name"],
+            rel: ["https://api.brightspace.com/rels/first-name"],
+            properties: { name: "LEE CHIN SENG" },
+          },
+        ],
+      },
+    }),
+  });
+
+  expect(await lib.getEnrolledUser({ enrolledUserId: "e1" })).toEqual({ id: "e1", name: "LEE CHIN SENG NP" });
+});
+
+test("getModuleAnnouncement scrapes the author name and content off the view page", async () => {
+  const viewPage = (header: string, body: string) =>
+    `<html><body><h1 class="d2l-page-title">A post</h1><div class="d2l-textblock">${header}</div><d2l-html-block html="${body}"></d2l-html-block></body></html>`;
+  const lib = new POLITELib({
+    ...credentials,
+    d2lFetchToken: validToken,
+    fetch: serve({
+      "/d2l/le/news/1044459/1171733/view": viewPage(
+        "Posted by HEALTH &amp; WELLNESS NP",
+        "&lt;p&gt;don&#8217;t &amp; more&lt;/p&gt;",
+      ),
+      "/d2l/le/news/1044459/608742/view": viewPage("Posted 25 June 2021 11:13 AM", "&lt;p&gt;Old&lt;/p&gt;"),
+    }),
+  });
+
+  expect(await lib.getModuleAnnouncement({ moduleId: "1044459", announcementId: "1171733" })).toEqual({
+    authorName: "HEALTH & WELLNESS NP",
+    content: "<p>don’t & more</p>",
+  });
+  expect(await lib.getModuleAnnouncement({ moduleId: "1044459", announcementId: "608742" })).toEqual({
+    authorName: null,
+    content: "<p>Old</p>",
+  });
+});
+
+test("getRecentAnnouncements maps the cross-module feed's news items, skipping other types", async () => {
+  const since = Temporal.Instant.from("2026-11-01T00:00:00Z");
+  const lib = new POLITELib({
+    ...credentials,
+    d2lFetchToken: validToken,
+    fetch: serve({
+      [`/d2l/api/lp/1.64/feed/?since=${encodeURIComponent(since.toString())}`]: [
+        {
+          Type: "News",
+          MessageMetaData: { ApiViewUrl: "/d2l/api/le/1.100/468283/news/1171733" },
+          Resource: { ...newsItem, IsPinned: undefined },
+        },
+        {
+          Type: "NotANewsItem",
+          MessageMetaData: { ApiViewUrl: "/somewhere/else" },
+          Resource: { ...newsItem, IsPinned: undefined },
+        },
+      ],
+    }),
+  });
+
+  expect(await lib.getRecentAnnouncements({ since })).toEqual([
+    {
+      id: "1171733",
+      moduleId: "468283",
+      title: "Submission of ASG 1 and Answers to FAQs",
+      content: "<p>Due Sunday</p>",
+      postedAt: Temporal.Instant.from("2026-11-16T03:33:00.000Z"),
+      createdAt: Temporal.Instant.from("2026-11-16T04:07:51.830Z"),
+      editedAt: Temporal.Instant.from("2026-11-16T06:51:18.830Z"),
+      authorUserId: "233390",
+      attachments: [
+        {
+          id: "50152677",
+          name: "FAQ.docx",
+          size: 1208905,
+          url: "https://nplms.polite.edu.sg/d2l/api/le/1.100/468283/news/1171733/attachments/50152677",
+        },
+      ],
+    },
+  ]);
 });

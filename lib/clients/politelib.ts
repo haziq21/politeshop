@@ -1,6 +1,7 @@
+import { decode } from "html-entities";
 import { z } from "zod";
 
-import type { TOCModule, TOCTopic } from "../schema/polite";
+import type { TocModule, TocTopic, NewsItem } from "../schema/polite";
 import type {
   AnyActivity,
   FolderActivity,
@@ -11,15 +12,17 @@ import type {
   SubmissionDropbox,
   User,
   Submission,
+  Announcement,
+  FeedPost,
 } from "../types";
 
 import { HTTPError } from "../errors";
 import { SirenEntity } from "../schema/siren";
 import { instant } from "../schema/temporal";
 import { chunk } from "../utils/array";
-import { getURLExpiry, lastPathComponent } from "../utils/url";
+import { getUrlExpiry, lastPathComponent } from "../utils/url";
 import { Brightspace } from "./brightspace";
-import { POLITE } from "./polite";
+import { LE_VERSION, POLITE } from "./polite";
 
 /**
  * High-level POLITEMall client.
@@ -66,8 +69,6 @@ export class POLITELib {
     });
   }
 
-  // ── User & Organisation ───────────────────────────────────────────────────────
-
   /** Fetch the user's ID and display name. */
   async getUser(): Promise<User> {
     const data = await this.polite.whoAmI();
@@ -86,11 +87,9 @@ export class POLITELib {
   /**
    * Return the URL of an institution's or module's image.
    */
-  getImageURL(entityId: string, dim: { width: number; height: number }): string {
-    return this.polite.getImageURL(entityId, dim);
+  getImageUrl(entityId: string, dim: { width: number; height: number }): string {
+    return this.polite.getImageUrl(entityId, dim);
   }
-
-  // ── Modules & Semesters ───────────────────────────────────────────────────────
 
   /**
    * Fetch the modules the user is enrolled in.
@@ -138,8 +137,6 @@ export class POLITELib {
     );
   }
 
-  // ── Module Activities ────────────────────────────────────────────────────────────
-
   /**
    * Fetch a module's activities, folders included, as a flat list. Each activity names its folder
    * in `parentId` (`null` for top-level folders), and a folder always comes before its children.
@@ -148,10 +145,10 @@ export class POLITELib {
    * topic, making additional requests as needed to resolve activity details.
    */
   async getModuleActivities({ moduleId }: { moduleId: string }): Promise<AnyActivity[]> {
-    const toc = await this.polite.getModuleTOC({ moduleId });
+    const toc = await this.polite.getModuleToc({ moduleId });
 
     const parsed = await Promise.all(
-      toc.Modules.map((m: TOCModule) => this.#parseFolderActivity({ folder: m, moduleId, parentId: null })),
+      toc.Modules.map((m: TocModule) => this.#parseFolderActivity({ folder: m, moduleId, parentId: null })),
     );
     return parsed.flat();
   }
@@ -167,7 +164,7 @@ export class POLITELib {
     moduleId,
     parentId,
   }: {
-    folder: TOCModule;
+    folder: TocModule;
     moduleId: string;
     parentId: string | null;
   }): Promise<AnyActivity[]> {
@@ -176,12 +173,12 @@ export class POLITELib {
     // Parse activities and sub-folders in parallel.
     const [activities, folders] = await Promise.all([
       Promise.all(
-        folder.Topics.filter((t: TOCTopic) => !t.IsBroken).map((t: TOCTopic) =>
+        folder.Topics.filter((t: TocTopic) => !t.IsBroken).map((t: TocTopic) =>
           this.#parseActivity({ activity: t, moduleId, parentId: folderId }),
         ),
       ),
       Promise.all(
-        folder.Modules.map((m: TOCModule) => this.#parseFolderActivity({ folder: m, moduleId, parentId: folderId })),
+        folder.Modules.map((m: TocModule) => this.#parseFolderActivity({ folder: m, moduleId, parentId: folderId })),
       ),
     ]);
 
@@ -209,7 +206,7 @@ export class POLITELib {
     moduleId,
     parentId,
   }: {
-    activity: TOCTopic;
+    activity: TocTopic;
     moduleId: string;
     parentId: string;
   }): Promise<AnyActivity> {
@@ -222,15 +219,11 @@ export class POLITELib {
       parentId,
     };
 
-    // ── HTML activity (ActivityType 1, File, *.html) ──────────────────────────
     if (activity.ActivityType === 1 && activity.TypeIdentifier === "File" && activity.Url.endsWith(".html")) {
-      const content = await this.polite.getContentHTML({
-        urlOrPath: activity.Url,
-      });
+      const content = await (await this.polite.fetch(activity.Url)).text();
       return { ...base, type: "html", content };
     }
 
-    // ── Document embed (ActivityType 1, File, non-HTML) ───────────────────────
     if (activity.ActivityType === 1 && activity.TypeIdentifier === "File") {
       const activityEnt = await this.brightspace.getActivity({
         moduleId,
@@ -239,26 +232,25 @@ export class POLITELib {
 
       const fileActivityEnt = activityEnt.getChild({ class: "file-activity" });
       const fileEnt = fileActivityEnt.getChild({ class: "file" });
-      const previewURL = fileEnt.findLink({ class: "d2l-converted-doc" })?.href;
-      const previewURLExpiry = previewURL ? getURLExpiry(previewURL) : undefined;
+      const previewUrl = fileEnt.findLink({ class: "d2l-converted-doc" })?.href;
+      const previewUrlExpiry = previewUrl ? getUrlExpiry(previewUrl) : undefined;
 
       return {
         ...base,
         type: "doc_embed",
-        sourceURL: new URL(activity.Url, this.polite.baseURL).href,
-        previewURL,
-        previewURLExpiry,
+        sourceUrl: new URL(activity.Url, this.polite.baseUrl).href,
+        previewUrl,
+        previewUrlExpiry,
       };
     }
 
-    // ── Video embed (ActivityType 1, ContentService) ──────────────────────────
     if (activity.ActivityType === 1 && activity.TypeIdentifier === "ContentService") {
       const [source, thumbnail] = await Promise.all([
-        this.#getContentServiceMediaURL({
+        this.#getContentServiceMediaUrl({
           moduleId,
           activityId: activity.Identifier,
         }),
-        this.#getContentServiceThumbnailURL({
+        this.#getContentServiceThumbnailUrl({
           moduleId,
           activityId: activity.Identifier,
         }),
@@ -267,19 +259,17 @@ export class POLITELib {
       return {
         ...base,
         type: "video_embed",
-        sourceURL: source.url,
-        sourceURLExpiry: source.urlExpiry,
-        thumbnailURL: thumbnail.url,
-        thumbnailURLExpiry: thumbnail.urlExpiry,
+        sourceUrl: source.url,
+        sourceUrlExpiry: source.urlExpiry,
+        thumbnailUrl: thumbnail.url,
+        thumbnailUrlExpiry: thumbnail.urlExpiry,
       };
     }
 
-    // ── Web embed (ActivityType 2) ────────────────────────────────────────────
     if (activity.ActivityType === 2) {
       return { ...base, type: "web_embed", url: activity.Url };
     }
 
-    // ── Submission activity (ActivityType 3) ──────────────────────────────────
     if (activity.ActivityType === 3) {
       if (!activity.ToolItemId) throw new Error("Missing ToolItemId in submission activity");
       return {
@@ -289,7 +279,6 @@ export class POLITELib {
       };
     }
 
-    // ── Quiz activity (ActivityType 4) ────────────────────────────────────────
     if (activity.ActivityType === 4) {
       if (!activity.ToolItemId) throw new Error("Missing ToolItemId in quiz activity");
       return { ...base, type: "quiz", quizId: activity.ToolItemId.toString() };
@@ -297,8 +286,6 @@ export class POLITELib {
 
     return { ...base, type: "unknown" };
   }
-
-  // ── Dropboxes & Submissions ───────────────────────────────────────────────────
 
   /** Fetch all submission dropbox folders in a module. */
   async getSubmissionDropboxes({ moduleId }: { moduleId: string }): Promise<SubmissionDropbox[]> {
@@ -401,18 +388,16 @@ export class POLITELib {
     };
   }
 
-  // ── Quizzes ───────────────────────────────────────────────────────────────────
-
   /**
    * Fetch all quizzes in a module.
    */
   async getQuizzes({ moduleId }: { moduleId: string }): Promise<Quiz[]> {
     const quizzes: Quiz[] = [];
-    let nextURL: string | null = `/d2l/api/le/1.75/${moduleId}/quizzes/`;
+    let nextUrl: string | null = `/d2l/api/le/${LE_VERSION}/${moduleId}/quizzes/`;
 
     do {
-      const page = await this.polite.getQuizzesPage({ urlOrPath: nextURL });
-      nextURL = page.Next;
+      const page = await this.polite.getQuizzesPage({ url: nextUrl });
+      nextUrl = page.Next;
 
       quizzes.push(
         ...page.Objects.map((d) => ({
@@ -423,14 +408,136 @@ export class POLITELib {
           dueAt: d.DueDate,
         })),
       );
-    } while (nextURL);
+    } while (nextUrl);
 
     return quizzes;
   }
 
-  // ── Private helpers ───────────────────────────────────────────────────────────
+  /**
+   * Fetch all announcements of a module.
+   *
+   * {@link getClassList} maps `authorUserId` to a name; authors no longer in the
+   * classlist may need {@link getModuleAnnouncement}.
+   */
+  async getModuleAnnouncements({ moduleId }: { moduleId: string }): Promise<Announcement[]> {
+    const items = await this.polite.getNews({ moduleId });
+    return items.map((item) => this.#toAnnouncement(item, moduleId));
+  }
 
-  async #getContentServiceThumbnailURL({
+  /**
+   * Fetch one announcement's HTML content and author name, scraped from its
+   * server-rendered view page.
+   *
+   * Works for authors no longer in {@link getClassList}; `authorName` is `null`
+   * when the page doesn't name the author.
+   */
+  async getModuleAnnouncement({
+    moduleId,
+    announcementId,
+  }: {
+    moduleId: string;
+    announcementId: string;
+  }): Promise<{ authorName: string | null; content: string | null }> {
+    const html = await (await this.polite.fetch(`/d2l/le/news/${moduleId}/${announcementId}/view`)).text();
+    const authorName = html.match(/Posted by\s+([^<]+?)\s*</)?.[1] ?? null;
+    const content = html.match(/<d2l-html-block html="([^"]*)"/)?.[1] ?? null;
+    return {
+      authorName: authorName === null ? null : decode(authorName),
+      content: content === null ? null : decode(content),
+    };
+  }
+
+  /**
+   * Fetch a module's activity feed posts ("latest posts"), following the feed's
+   * pagination.
+   *
+   * {@link getEnrolledUser} resolves `authorEnrolledUserId` to a name.
+   */
+  async getModulePosts({ moduleId }: { moduleId: string }): Promise<FeedPost[]> {
+    const posts: FeedPost[] = [];
+    let next: string | undefined;
+
+    do {
+      const page = await this.brightspace.getActivityFeedPage(next ? { next } : { moduleId });
+      posts.push(
+        ...page.orderedItems.map((item) => {
+          const politeAttachmentUrl = (links: { href: string; rel?: string[] }[]) => {
+            const url = links.find((l) => l.rel?.includes("alternate") && l.href.startsWith(this.polite.baseUrl))?.href;
+            if (!url) throw new Error("Post attachment has no POLITEMall-hosted link");
+            return url;
+          };
+          return {
+            id: lastPathComponent(item.id),
+            moduleId,
+            content: item.object.content,
+            postedAt: item.published,
+            editedAt: item.object.updated,
+            authorEnrolledUserId: lastPathComponent(item.actor),
+            attachments: (item.object.attachment ?? []).map((a) => ({
+              id: a.id,
+              name: a.name,
+              url: politeAttachmentUrl(a.url),
+            })),
+          };
+        }),
+      );
+      next = page.next?.href;
+    } while (next);
+    return posts;
+  }
+
+  /** Fetch all of a module's members, e.g. to map announcement author IDs to names. */
+  async getClassList({ moduleId }: { moduleId: string }): Promise<User[]> {
+    const members = await this.polite.getClassList({ moduleId });
+    return members.map((m) => ({ id: m.Identifier, name: m.DisplayName }));
+  }
+
+  /** Resolve an enrolled-user ID to a display name. */
+  async getEnrolledUser({ enrolledUserId }: { enrolledUserId: string }): Promise<User> {
+    const ent = await this.brightspace.getEnrolledUser({ enrolledUserId });
+    const name = z
+      .string()
+      .parse(ent.getChild({ rel: "https://api.brightspace.com/rels/display-name" }).properties?.name);
+    return { id: enrolledUserId, name };
+  }
+
+  /**
+   * Fetch announcements published after `since`, across all modules, in one
+   * request.
+   *
+   * The feed service only retains recent items (~90 days), so this complements
+   * {@link getModuleAnnouncements} rather than replacing it.
+   */
+  async getRecentAnnouncements({ since }: { since: Temporal.Instant }): Promise<Announcement[]> {
+    const items = await this.polite.getFeed({ since });
+    return items.flatMap((item) => {
+      if (item.Type !== "News") return [];
+      const moduleId = item.MessageMetaData.ApiViewUrl.match(/\/d2l\/api\/le\/[\d.]+\/(?<id>\d+)\/news\//)?.groups?.id;
+      return moduleId ? [this.#toAnnouncement(item.Resource, moduleId)] : [];
+    });
+  }
+
+  #toAnnouncement(item: NewsItem, moduleId: string): Announcement {
+    return {
+      id: item.Id.toString(),
+      moduleId,
+      title: item.Title,
+      content: item.Body.Html,
+      postedAt: item.StartDate,
+      createdAt: item.CreatedDate,
+      editedAt: item.LastModifiedDate,
+      authorUserId: item.CreatedBy?.toString() ?? null,
+      attachments: item.Attachments.map((a) => ({
+        id: a.FileId.toString(),
+        name: a.FileName,
+        size: a.Size,
+        url: `${this.polite.baseUrl}/d2l/api/le/${LE_VERSION}/${moduleId}/news/${item.Id}/attachments/${a.FileId}`,
+      })),
+      ...(item.IsPinned === undefined ? {} : { pinned: item.IsPinned }),
+    };
+  }
+
+  async #getContentServiceThumbnailUrl({
     moduleId,
     activityId,
   }: {
@@ -450,12 +557,12 @@ export class POLITELib {
     // The Content Service exposes the expiry as a Unix timestamp in `expires`.
     const urlExpiry: Temporal.Instant | undefined = thumbnailProps.expires
       ? Temporal.Instant.fromEpochMilliseconds(thumbnailProps.expires * 1000)
-      : getURLExpiry(url);
+      : getUrlExpiry(url);
 
     return { url, urlExpiry };
   }
 
-  async #getContentServiceMediaURL({
+  async #getContentServiceMediaUrl({
     moduleId,
     activityId,
   }: {
@@ -469,8 +576,6 @@ export class POLITELib {
 
     const { src: url } = z.object({ src: z.string() }).parse(ent.properties);
 
-    return { url, urlExpiry: getURLExpiry(url) };
+    return { url, urlExpiry: getUrlExpiry(url) };
   }
 }
-
-// ── Module-private utilities ──────────────────────────────────────────────────

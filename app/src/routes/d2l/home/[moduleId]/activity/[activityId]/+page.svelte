@@ -33,7 +33,7 @@
       <ol class="flex flex-wrap items-center gap-1.5 text-sm wrap-break-word text-muted-foreground">
         <li class="inline-flex items-center gap-1">
           <a href="/d2l/home/{module.id}" class="flex items-center gap-2 transition-colors hover:text-foreground">
-            <img src={module.imageIconURL} alt="" class="size-5 rounded object-cover" />
+            <img src={module.imageIconUrl} alt="" class="size-5 rounded object-cover" />
             {module.niceCode || module.code}
           </a>
         </li>
@@ -57,7 +57,7 @@
     {#if activity.type === "doc_embed"}
       <div class="aspect-video w-full overflow-hidden rounded-xl">
         <iframe
-          src="{activity.previewURL ?? activity.sourceURL}#toolbar=0&navpanes=0"
+          src="{activity.previewUrl ?? activity.sourceUrl}#toolbar=0&navpanes=0"
           title={activity.name}
           class="size-full border-0"
         ></iframe>
@@ -83,7 +83,7 @@
     {:else if activity.type === "video_embed"}
       <div class="aspect-video w-full overflow-hidden rounded-xl bg-black">
         <!-- svelte-ignore a11y_media_has_caption -->
-        <video src={activity.sourceURL} poster={activity.thumbnailURL ?? undefined} controls class="size-full">
+        <video src={activity.sourceUrl} poster={activity.thumbnailUrl ?? undefined} controls class="size-full">
           Your browser does not support the video element.
         </video>
       </div>

@@ -33,7 +33,7 @@ export async function syncModulesAndSemesters(pl: POLITELib, { userId }: { userI
     modules.map((m, i) => ({
       ...m,
       semesterId: moduleSemesters[i]!.id,
-      imageIconURL: pl.getImageURL(m.id, { width: 60, height: 60 }),
+      imageIconUrl: pl.getImageUrl(m.id, { width: 60, height: 60 }),
     })),
   );
   await queries.setUserModules(

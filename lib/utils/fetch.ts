@@ -1,23 +1,23 @@
 import { HTTPError } from "../errors";
 
 /**
- * Returns a `fetch` for one API: it resolves paths against `baseURL` and throws an {@link HTTPError}
+ * Returns a `fetch` for one API: it resolves paths against `baseUrl` and throws an {@link HTTPError}
  * for a failed response.
  *
- * `headers` carry credentials, so they are only sent to requests to `baseURL`'s origin.
+ * `headers` carry credentials, so they are only sent to requests to `baseUrl`'s origin.
  */
 export function createFetch(config: {
-  baseURL: string;
+  baseUrl: string;
   headers: Record<string, string>;
   signal?: AbortSignal;
   fetch?: typeof fetch;
 }): typeof fetch {
-  const origin = new URL(config.baseURL).origin;
+  const origin = new URL(config.baseUrl).origin;
   const fetchImpl = config.fetch ?? fetch;
 
   return async (input, init) => {
     const request = input instanceof Request ? input : undefined;
-    const url = new URL(input instanceof Request ? input.url : input, config.baseURL);
+    const url = new URL(input instanceof Request ? input.url : input, config.baseUrl);
 
     // Like fetch, `init` replaces the Request's own headers and signal instead of adding to them
     const headers = new Headers(url.origin === origin ? config.headers : undefined);

@@ -180,7 +180,7 @@
         >
           <div class="relative size-9 shrink-0 overflow-hidden rounded-lg">
             <img
-              src={module.imageIconURL}
+              src={module.imageIconUrl}
               alt=""
               draggable="false"
               class="size-full object-cover transition-opacity group-hover/header:opacity-0"

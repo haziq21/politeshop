@@ -148,3 +148,81 @@ test("getSubmissionDetails only sends the token to the tenant's assignments API"
   expect(elsewhere.properties?.authorization).toBeNull();
   expect(otherTenant.properties?.authorization).toBeNull();
 });
+
+test("getEnrolledUser resolves a member from the tenant's enrollments API as a Siren entity", async () => {
+  const enrolledUser = {
+    class: ["user", "enrolled"],
+    entities: [
+      {
+        class: ["display", "name"],
+        rel: ["https://api.brightspace.com/rels/display-name"],
+        properties: { name: "LEE CHIN SENG NP" },
+      },
+    ],
+    links: [{ rel: ["self"], href: "https://t.enrollments.api.brightspace.com/enrolled-user/e1" }],
+  };
+  const brightspace = new Brightspace({
+    d2lFetchToken: token,
+    fetch: async (url, init) =>
+      (url as URL).host === "11111111-1111-4111-8111-111111111111.enrollments.api.brightspace.com" &&
+      (url as URL).pathname === "/enrolled-user/e1" &&
+      new Headers(init?.headers).get("Authorization") === `Bearer ${token}`
+        ? Response.json(enrolledUser)
+        : new Response("", { status: 404 }),
+  });
+
+  const ent = await brightspace.getEnrolledUser({ enrolledUserId: "e1" });
+
+  expect(ent.getChild({ rel: "https://api.brightspace.com/rels/display-name" }).properties?.name).toBe(
+    "LEE CHIN SENG NP",
+  );
+});
+
+test("getActivityFeedPage reads the Activity Feed API on its regional host", async () => {
+  const page = {
+    type: "OrderedCollectionPage",
+    orderedItems: [
+      {
+        type: "Create",
+        published: "2024-05-19T07:47:29.471Z",
+        actor: "https://t.enrollments.api.brightspace.com/enrolled-user/e1",
+        id: "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:m/article/a1",
+        object: { type: "Article", content: "<p>hi</p>" },
+      },
+    ],
+  };
+  const urls: string[] = [];
+  const brightspace = new Brightspace({
+    d2lFetchToken: token,
+    fetch: async (url, init) => {
+      urls.push((url as URL).href);
+      return urls.length === 1 &&
+        (url as URL).href === "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:m/article" &&
+        new Headers(init?.headers).get("Authorization") === `Bearer ${token}`
+        ? Response.json({
+            ...page,
+            next: {
+              type: "Link",
+              href: "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:m/article?from=x",
+            },
+          })
+        : urls.length === 2 &&
+            (url as URL).href ===
+              "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:m/article?from=x"
+          ? Response.json(page)
+          : new Response("", { status: 404 });
+    },
+  });
+
+  const first = await brightspace.getActivityFeedPage({ moduleId: "m" });
+  const second = await brightspace.getActivityFeedPage({ next: first.next!.href });
+
+  expect(first.orderedItems).toHaveLength(1);
+  expect(first.orderedItems[0]!.object.content).toBe("<p>hi</p>");
+  expect(second.orderedItems).toHaveLength(1);
+  expect(() => brightspace.getActivityFeedPage({})).toThrow("needs a moduleId or a next");
+  expect(urls).toEqual([
+    "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:m/article",
+    "https://prd.activityfeed.ap-southeast-1.brightspace.com/api/v1/d2l:orgUnit:m/article?from=x",
+  ]);
+});
