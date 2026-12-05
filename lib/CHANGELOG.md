@@ -1,5 +1,19 @@
 # @politeshop/lib
 
+## 7.0.0
+
+### Major Changes
+
+- dc9c695: `POLITE.getContentHTML()` is removed in favor of the now-public cookie-authenticated `POLITE.fetch()`; `getQuizzesPage()` now takes `{ url }` instead of `{ urlOrPath }`. All POLITE API paths now use the latest versions POLITEMall reports (`lp` 1.64, `le` 1.100, previously 1.0/1.46/1.49 and 1.75). Acronyms are now treated as words in camelCase: `getImageUrl()`, `HtmlActivity`, `previewUrl`/`sourceUrl`/`thumbnailUrl`, `TocModule`/`TocTopic`.
+
+### Minor Changes
+
+- dc9c695: Added announcement and activity feed fetching: `getModuleAnnouncements()`, `getModuleAnnouncement()`, `getModulePosts()`, `getRecentAnnouncements()`, `getClassList()` and `getEnrolledUser()` on `POLITELib`, backed by new `POLITE.getNews()` / `getClassList()` / `getFeed()` and `Brightspace.getEnrolledUser()` / `getActivityFeedPage()`. Announcement and post attachments are returned with their URLs; politelib does not fetch files. New dependency: `html-entities`.
+
+### Patch Changes
+
+- 53a5b4d: Upgrade `zod` to v4.
+
 ## 6.0.0
 
 ### Major Changes
